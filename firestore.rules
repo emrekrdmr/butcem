@@ -1,0 +1,274 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Temel Kimlik ve Rol Yardımcı Fonksiyonları
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isGlobalAdmin() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.globalRole == 'admin';
+    }
+
+    function memberDocPath(householdId) {
+      return /databases/$(database)/documents/household_members/$(householdId + '_' + request.auth.uid);
+    }
+
+    function isHouseholdMember(householdId) {
+      return isSignedIn() &&
+        exists(memberDocPath(householdId)) &&
+        get(memberDocPath(householdId)).data.status == 'active';
+    }
+
+    function hasHouseholdRole(householdId, allowedRoles) {
+      return isGlobalAdmin() || (
+        isHouseholdMember(householdId) &&
+        get(memberDocPath(householdId)).data.role in allowedRoles
+      );
+    }
+
+    function isOwnerOrAdmin(householdId) {
+      return hasHouseholdRole(householdId, ['owner', 'admin']);
+    }
+
+    function canWriteMemberContent(householdId) {
+      return hasHouseholdRole(householdId, ['owner', 'admin', 'member']);
+    }
+
+    function householdUnchanged() {
+      return request.resource.data.householdId == resource.data.householdId;
+    }
+
+    function isPositiveInt(value) {
+      return value is int && value > 0;
+    }
+
+    // -------------------------------------------------------------------------
+    // 1. users
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isSignedIn() && (request.auth.uid == userId || isGlobalAdmin());
+      allow create: if isSignedIn() &&
+        request.auth.uid == userId &&
+        request.resource.data.uid == userId &&
+        request.resource.data.globalRole == 'user';
+      allow update: if isSignedIn() && (
+        (request.auth.uid == userId &&
+         request.resource.data.uid == resource.data.uid &&
+         request.resource.data.globalRole == resource.data.globalRole) ||
+        isGlobalAdmin()
+      );
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 2. roles
+    // -------------------------------------------------------------------------
+    match /roles/{roleId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isGlobalAdmin();
+    }
+
+    // -------------------------------------------------------------------------
+    // 3. households
+    // -------------------------------------------------------------------------
+    match /households/{householdId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(householdId);
+      allow create: if isSignedIn() &&
+        request.resource.data.ownerId == request.auth.uid;
+      allow update, delete: if isOwnerOrAdmin(householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 4. household_members (Doküman ID: {householdId}_{userId})
+    // -------------------------------------------------------------------------
+    match /household_members/{memberId} {
+      allow read: if isGlobalAdmin() ||
+        (isSignedIn() && resource.data.userId == request.auth.uid) ||
+        isHouseholdMember(resource.data.householdId);
+
+      // Yeni çalışma alanı kurulumunda sahip ilk üyeliğini oluşturabilir veya owner/admin üye ekler
+      allow create: if isSignedIn() && (
+        isOwnerOrAdmin(request.resource.data.householdId) ||
+        (request.resource.data.userId == request.auth.uid &&
+         request.resource.data.role == 'owner' &&
+         getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.ownerId == request.auth.uid)
+      );
+
+      allow update: if isOwnerOrAdmin(resource.data.householdId) && householdUnchanged();
+
+      // Owner/admin çıkarabilir veya üye kendi isteğiyle ayrılabilir (owner kendini silmeden devretmeli)
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) ||
+        (isSignedIn() &&
+         resource.data.userId == request.auth.uid &&
+         resource.data.role != 'owner');
+    }
+
+    // -------------------------------------------------------------------------
+    // 5. accounts
+    // -------------------------------------------------------------------------
+    match /accounts/{accountId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if isOwnerOrAdmin(request.resource.data.householdId);
+      // Member işlem veya hedef katkısı sırasında atomik bakiye güncellemesi yapabilir; yapısal alanları değiştiremez
+      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        (canWriteMemberContent(resource.data.householdId) &&
+         householdUnchanged() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balanceMinor', 'updatedAt']));
+      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 6. categories
+    // -------------------------------------------------------------------------
+    match /categories/{categoryId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if isOwnerOrAdmin(request.resource.data.householdId);
+      allow update: if isOwnerOrAdmin(resource.data.householdId) && householdUnchanged();
+      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 7. transactions
+    // -------------------------------------------------------------------------
+    match /transactions/{transactionId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if canWriteMemberContent(request.resource.data.householdId) &&
+        request.resource.data.createdBy == request.auth.uid &&
+        isPositiveInt(request.resource.data.amountMinor);
+      allow update: if householdUnchanged() &&
+        isPositiveInt(request.resource.data.amountMinor) && (
+          isOwnerOrAdmin(resource.data.householdId) ||
+          (hasHouseholdRole(resource.data.householdId, ['member']) &&
+           resource.data.createdBy == request.auth.uid &&
+           request.resource.data.approvalStatus == resource.data.approvalStatus)
+        );
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) ||
+        (hasHouseholdRole(resource.data.householdId, ['member']) &&
+         resource.data.createdBy == request.auth.uid);
+    }
+
+    // -------------------------------------------------------------------------
+    // 8. budgets
+    // -------------------------------------------------------------------------
+    match /budgets/{budgetId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isPositiveInt(request.resource.data.limitMinor);
+      // Member işlem eklerken sadece spentMinor ve updatedAt alanlarını atomik güncelleyebilir
+      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        (canWriteMemberContent(resource.data.householdId) &&
+         householdUnchanged() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spentMinor', 'updatedAt']));
+      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 9. recurring_rules
+    // -------------------------------------------------------------------------
+    match /recurring_rules/{ruleId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isPositiveInt(request.resource.data.amountMinor);
+      // Uygulama açılışında Spark plan senkronizasyonu için member sadece lastRunAt/nextRunAt güncelleyebilir
+      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        (canWriteMemberContent(resource.data.householdId) &&
+         householdUnchanged() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastRunAt', 'nextRunAt']));
+      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 10. bills
+    // -------------------------------------------------------------------------
+    match /bills/{billId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isPositiveInt(request.resource.data.amountMinor);
+      // Member fatura ödeme işaretlemesi yapabilir
+      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        (canWriteMemberContent(resource.data.householdId) &&
+         householdUnchanged() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAt', 'linkedTransactionId', 'accountId']));
+      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 11. savings_goals
+    // -------------------------------------------------------------------------
+    match /savings_goals/{goalId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isPositiveInt(request.resource.data.targetAmountMinor);
+      // Member katkı eklerken sadece currentAmountMinor, status ve updatedAt güncelleyebilir
+      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        (canWriteMemberContent(resource.data.householdId) &&
+         householdUnchanged() &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentAmountMinor', 'status', 'updatedAt']));
+      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 12. goal_contributions
+    // -------------------------------------------------------------------------
+    match /goal_contributions/{contributionId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if canWriteMemberContent(request.resource.data.householdId) &&
+        request.resource.data.contributedBy == request.auth.uid &&
+        isPositiveInt(request.resource.data.amountMinor);
+      allow update: if isOwnerOrAdmin(resource.data.householdId) && householdUnchanged();
+      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 13. expense_approvals
+    // -------------------------------------------------------------------------
+    match /expense_approvals/{approvalId} {
+      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow create: if canWriteMemberContent(request.resource.data.householdId) &&
+        request.resource.data.requestedBy == request.auth.uid &&
+        request.resource.data.status == 'pending' &&
+        isPositiveInt(request.resource.data.amountMinor);
+      allow update: if isOwnerOrAdmin(resource.data.householdId) && householdUnchanged();
+      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+    }
+
+    // -------------------------------------------------------------------------
+    // 14. notifications
+    // -------------------------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isGlobalAdmin());
+      allow create: if isSignedIn() && (
+        request.resource.data.userId == request.auth.uid ||
+        (request.resource.data.householdId != null &&
+         canWriteMemberContent(request.resource.data.householdId))
+      );
+      allow update: if isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // -------------------------------------------------------------------------
+    // 15. audit_logs (Append-only: güncelleme ve silme kesinlikle yasak)
+    // -------------------------------------------------------------------------
+    match /audit_logs/{logId} {
+      allow read: if isOwnerOrAdmin(resource.data.householdId);
+      allow create: if canWriteMemberContent(request.resource.data.householdId) &&
+        request.resource.data.actorId == request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // 16. app_settings (Doküman ID: userId)
+    // -------------------------------------------------------------------------
+    match /app_settings/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+    }
+  }
+}
