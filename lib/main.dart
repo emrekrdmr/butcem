@@ -9,37 +9,47 @@ import 'core/theme/app_theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Gerçek Firebase yapılandırması (google-services.json / firebase_options.dart)
-  // henüz projeye eklenmediğinde uygulamanın çökmeden dürüst kurulum durumu
-  // gösterebilmesi için güvenli başlatma kontrolü yapılır.
   var isFirebaseConfigured = false;
+  String? firebaseInitError;
+
   try {
     if (Firebase.apps.isEmpty) {
       await Firebase.initializeApp();
     }
     isFirebaseConfigured = Firebase.apps.isNotEmpty;
-  } catch (_) {
+  } catch (e) {
     isFirebaseConfigured = false;
+    firebaseInitError = e.toString();
   }
 
   runApp(
     ProviderScope(
-      child: ButcemApp(isFirebaseConfigured: isFirebaseConfigured),
+      child: ButcemApp(
+        isFirebaseConfigured: isFirebaseConfigured,
+        firebaseInitError: firebaseInitError,
+      ),
     ),
   );
 }
 
-class ButcemApp extends StatelessWidget {
+class ButcemApp extends ConsumerWidget {
   const ButcemApp({
     super.key,
     required this.isFirebaseConfigured,
+    this.firebaseInitError,
   });
 
   final bool isFirebaseConfigured;
+  final String? firebaseInitError;
 
   @override
-  Widget build(BuildContext context) {
-    final router = createAppRouter(isFirebaseConfigured: isFirebaseConfigured);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final router = ref.watch(
+      appRouterProvider((
+        isConfigured: isFirebaseConfigured,
+        initError: firebaseInitError,
+      )),
+    );
 
     return MaterialApp.router(
       title: AppConstants.appName,

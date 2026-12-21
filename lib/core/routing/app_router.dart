@@ -1,5 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+
+import '../../providers/auth_providers.dart';
+import '../../screens/auth/forgot_password_screen.dart';
+import '../../screens/auth/login_screen.dart';
+import '../../screens/auth/register_screen.dart';
+import '../../screens/home_shell_placeholder_screen.dart';
+import '../../widgets/error_view.dart';
 
 /// Uygulama rota yolları (`docs/02-functional-requirements.md`).
 abstract final class AppRoutes {
@@ -25,109 +33,103 @@ abstract final class AppRoutes {
   static const String auditLogs = '/audit-logs';
 }
 
-/// Adım 2 iskelet yönlendiricisi.
-///
-/// TODO(Adım 3+): Gerçek ekranlar ve Firebase Auth durum dinleyicisi
-/// eklendiğinde bu router auth/rol koruyucuları ile güncellenecektir.
-GoRouter createAppRouter({required bool isFirebaseConfigured}) {
+class _RouterRefreshNotifier extends ChangeNotifier {
+  void refresh() => notifyListeners();
+}
+
+/// `authStateProvider` değişikliklerini dinleyerek otomatik yönlendirme yapan
+/// `GoRouter` provider'ı.
+final appRouterProvider =
+    Provider.family<GoRouter, ({bool isConfigured, String? initError})>(
+        (ref, config) {
+  final refreshNotifier = _RouterRefreshNotifier();
+  ref.onDispose(refreshNotifier.dispose);
+
+  if (config.isConfigured) {
+    ref.listen(authStateProvider, (_, __) {
+      refreshNotifier.refresh();
+    });
+  }
+
   return GoRouter(
-    initialLocation: AppRoutes.setupStatus,
+    initialLocation:
+        config.isConfigured ? AppRoutes.login : AppRoutes.setupStatus,
+    refreshListenable: refreshNotifier,
+    redirect: (BuildContext context, GoRouterState state) {
+      final location = state.matchedLocation;
+
+      if (!config.isConfigured) {
+        return location == AppRoutes.setupStatus ? null : AppRoutes.setupStatus;
+      }
+
+      final authAsync = ref.read(authStateProvider);
+      if (authAsync.isLoading) {
+        return null;
+      }
+
+      final isSignedIn = authAsync.value != null;
+      final isAuthRoute = location == AppRoutes.login ||
+          location == AppRoutes.register ||
+          location == AppRoutes.forgotPassword;
+
+      if (!isSignedIn) {
+        return isAuthRoute ? null : AppRoutes.login;
+      }
+
+      if (isAuthRoute || location == AppRoutes.setupStatus) {
+        return AppRoutes.dashboard;
+      }
+
+      return null;
+    },
     routes: <RouteBase>[
       GoRoute(
         path: AppRoutes.setupStatus,
         builder: (BuildContext context, GoRouterState state) {
-          return _SetupPlaceholderPage(
-            isFirebaseConfigured: isFirebaseConfigured,
-          );
+          return _FirebaseErrorScreen(initError: config.initError);
         },
       ),
       GoRoute(
         path: AppRoutes.login,
         builder: (BuildContext context, GoRouterState state) {
-          return const _RouteStubPage(
-            title: 'Giriş Ekranı',
-            description: 'Kimlik doğrulama ekranı sonraki modülde eklenecektir.',
-          );
+          return const LoginScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.register,
+        builder: (BuildContext context, GoRouterState state) {
+          return const RegisterScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.forgotPassword,
+        builder: (BuildContext context, GoRouterState state) {
+          return const ForgotPasswordScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.dashboard,
+        builder: (BuildContext context, GoRouterState state) {
+          return const HomeShellPlaceholderScreen();
         },
       ),
     ],
   );
-}
+});
 
-class _SetupPlaceholderPage extends StatelessWidget {
-  const _SetupPlaceholderPage({required this.isFirebaseConfigured});
+class _FirebaseErrorScreen extends StatelessWidget {
+  const _FirebaseErrorScreen({this.initError});
 
-  final bool isFirebaseConfigured;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Bütçem — Kurulum Durumu')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 480),
-            child: Card(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      isFirebaseConfigured
-                          ? Icons.cloud_done_outlined
-                          : Icons.cloud_off_outlined,
-                      size: 48,
-                      color: isFirebaseConfigured
-                          ? colorScheme.primary
-                          : colorScheme.error,
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      isFirebaseConfigured
-                          ? 'Firebase bağlantısı hazır'
-                          : 'Firebase yapılandırması bekleniyor',
-                      style: Theme.of(context).textTheme.titleLarge,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      isFirebaseConfigured
-                          ? 'Çekirdek mimari ve yönlendirme iskeleti aktif.'
-                          : 'Gerçek Firebase yapılandırması (flutterfire configure / google-services.json) henüz eklenmedi. Sahte oturum veya mock veri kullanılmıyor.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurfaceVariant,
-                          ),
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RouteStubPage extends StatelessWidget {
-  const _RouteStubPage({required this.title, required this.description});
-
-  final String title;
-  final String description;
+  final String? initError;
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(description, textAlign: TextAlign.center),
-        ),
+      appBar: AppBar(title: const Text('Bütçem — Başlatma Hatası')),
+      body: ErrorView(
+        message: initError != null
+            ? 'Firebase başlatılamadı: $initError'
+            : 'Firebase yapılandırması bulunamadı. Lütfen google-services.json kurulumunu kontrol edin.',
       ),
     );
   }

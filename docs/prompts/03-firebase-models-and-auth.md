@@ -1,0 +1,23 @@
+# Prompt 03 - Android Firebase Entegrasyonu, 16 Veri Modeli ve Modül 1 (Auth)
+
+## Uygulanan Prompt Özeti
+- **Hedef:** Gerçek `android/app/google-services.json` dosyasıyla Android Kotlin DSL (`.kts`) Firebase entegrasyonunu tamamlamak, 16 Firestore veri modelini oluşturmak, `AuthService` / `FirestoreService` / `AuthRepository` / `auth_providers.dart` katmanlarını ve ilk 3 Auth ekranını (`Login`, `Register`, `ForgotPassword`) route guard ile birlikte hayata geçirmek.
+- **Dürüstlük Kuralı:** Sahte `firebase_options.dart` veya mock login kullanılmadı; parasal alanların tamamı `int` olarak modellendi.
+
+---
+
+## Uygulanan Değişiklikler Özeti
+
+1. **Android Gradle & `firestore.rules`:**
+   - `android/settings.gradle.kts` ve `android/app/build.gradle.kts` dosyalarına `com.google.gms.google-services` (4.4.2) eklendi; `applicationId` (`com.emrekarademir.butcem`) doğrulandı ve `minSdk` en az `23` (`maxOf(flutter.minSdkVersion, 23)`) olarak ayarlandı.
+   - `firestore.rules` içindeki `household_members` create kuralına `memberId == request.resource.data.householdId + '_' + request.resource.data.userId` doğrulaması eklenerek istemci ID formatı ile tam uyum sağlandı.
+2. **16 Veri Modeli (`lib/models/`):**
+   - `firestore_converters.dart` + 16 model dosyası + `models.dart` barrel dosyası oluşturuldu (`Equatable`, `toMap()`, `fromMap()`, `copyWith()`, null-safe `Timestamp` dönüşümü, enum fallback).
+3. **Servis, Repository ve Provider Katmanı:**
+   - `lib/services/auth_service.dart`, `lib/services/firestore_service.dart`, `lib/repositories/auth_repository.dart`, `lib/providers/auth_providers.dart` oluşturuldu.
+4. **Auth Ekranları ve Router Guard:**
+   - `login_screen.dart`, `register_screen.dart`, `forgot_password_screen.dart`, `home_shell_placeholder_screen.dart` oluşturuldu.
+   - `app_router.dart` ve `main.dart` gerçek `Firebase.initializeApp()` ve `authStateProvider` yönlendirmesiyle güncellendi.
+5. **Dokümantasyon ve Testler:**
+   - `docs/modules/authentication.md` oluşturuldu.
+   - `test/models/models_serialization_test.dart`, `test/screens/auth_screens_test.dart` ve `test/widget_test.dart` eklendi/güncellendi.

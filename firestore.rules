@@ -93,7 +93,9 @@ service cloud.firestore {
         isHouseholdMember(resource.data.householdId);
 
       // Yeni çalışma alanı kurulumunda sahip ilk üyeliğini oluşturabilir veya owner/admin üye ekler
-      allow create: if isSignedIn() && (
+      // Doküman ID'sinin {householdId}_{userId} formatında olması zorunludur.
+      allow create: if isSignedIn() &&
+        memberId == request.resource.data.householdId + '_' + request.resource.data.userId && (
         isOwnerOrAdmin(request.resource.data.householdId) ||
         (request.resource.data.userId == request.auth.uid &&
          request.resource.data.role == 'owner' &&
