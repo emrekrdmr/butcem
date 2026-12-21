@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "377011213236",
+    "project_id": "butcem-94512",
+    "storage_bucket": "butcem-94512.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:377011213236:android:3f71a2f22b1ca937e758e1",
+        "android_client_info": {
+          "package_name": "com.emrekarademir.butcem"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD06w7jYUyJ1WyR4jcfObrpIebiIB0UEuM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
