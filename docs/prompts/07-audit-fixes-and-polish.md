@@ -21,3 +21,9 @@
 4. **PDD Doküman Eşitleme & Testler:**
    - `docs/01`, `docs/02`, `docs/03`, `docs/06` gerçek kod, rota ve sürümlerle eşitlendi.
    - `test/core/governance_logic_test.dart` ve `test/screens/transaction_form_test.dart` içine `requiresApprovalForExpense` ve `hideBalancesOnHome` testleri eklendi.
+
+---
+
+## Düzeltme Notu (`transactions` `allow create` `permission-denied` Hatası)
+- **Kök Neden:** Adım 7'de eklenen `canCreateApprovedTransaction(...)` fonksiyonu hem `canWriteMemberContent` sonrasında tekrar `isOwnerOrAdmin` çağırarak tek doküman kuralı değerlendirmesinde Firestore'un **10 `get()/exists()` çağrı sınırını** (11 çağrıya çıkarak) aşıyor, hem de `let householdData = get(...)` satırını `isOwnerOrAdmin` kısa devresinden önce çalıştırıyordu.
+- **Düzeltme:** `firestore.rules` içinde `isOwnerOrAdmin` kısa devresi öne alındı, gereksiz `isOwnerOrAdmin` tekrarı kaldırıldı ve `withinMemberApprovalThreshold(...)` içinde null-safe `.get('approvalThresholdMinor', 0)` kullanıldı.

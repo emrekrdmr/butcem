@@ -61,15 +61,12 @@ service cloud.firestore {
       return value is int && value > 0;
     }
 
-    function canCreateApprovedTransaction(householdId, txType, amountMinor, approvalStatus) {
-      let householdData = get(/databases/$(database)/documents/households/$(householdId)).data;
+    function withinMemberApprovalThreshold(householdId, txType, amountMinor, approvalStatus) {
       return approvalStatus == 'pending' ||
-        isOwnerOrAdmin(householdId) ||
         txType != 'expense' ||
-        !('approvalThresholdMinor' in householdData) ||
-        householdData.approvalThresholdMinor == null ||
-        householdData.approvalThresholdMinor <= 0 ||
-        amountMinor <= householdData.approvalThresholdMinor;
+        get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0) == null ||
+        get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0) <= 0 ||
+        amountMinor <= get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0);
     }
 
     // -------------------------------------------------------------------------
@@ -167,14 +164,16 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /transactions/{transactionId} {
       allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
-      allow create: if canWriteMemberContent(request.resource.data.householdId) &&
-        request.resource.data.createdBy == request.auth.uid &&
-        isPositiveInt(request.resource.data.amountMinor) &&
-        canCreateApprovedTransaction(
-          request.resource.data.householdId,
-          request.resource.data.type,
-          request.resource.data.amountMinor,
-          request.resource.data.approvalStatus
+      allow create: if request.resource.data.createdBy == request.auth.uid &&
+        isPositiveInt(request.resource.data.amountMinor) && (
+          isOwnerOrAdmin(request.resource.data.householdId) ||
+          (hasHouseholdRole(request.resource.data.householdId, ['member']) &&
+           withinMemberApprovalThreshold(
+             request.resource.data.householdId,
+             request.resource.data.type,
+             request.resource.data.amountMinor,
+             request.resource.data.approvalStatus
+           ))
         );
       allow update: if householdUnchanged() &&
         isPositiveInt(request.resource.data.amountMinor) && (
