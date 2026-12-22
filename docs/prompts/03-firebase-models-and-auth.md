@@ -30,3 +30,13 @@
 - **Kalıcı Çözüm:**
   1. `pubspec.yaml` içinde Firebase paketleri Flutter 3.29.1 ve Gradle 8.10.2 / AGP 8.7.0 ile tam uyumlu kararlı sürümlere sabitlendi: `firebase_core: ^3.12.1` (`3.15.2`), `firebase_auth: ^5.5.1` (`5.7.0`), `cloud_firestore: ^5.6.5` (`5.6.12`).
   2. `android/settings.gradle.kts` içinde `org.jetbrains.kotlin.android` sürümü `"2.1.0"`, `android/app/build.gradle.kts` içinde `minSdk = maxOf(flutter.minSdkVersion, 24)` ve `ndkVersion = flutter.ndkVersion` olarak doğrulandı.
+
+---
+
+## Canlı Emülatör Testi Bulgusu ve Düzeltmesi (`WriteBatch` vs `firestore.rules`)
+- **Bulgu:** Emülatörde `test@butcem.com` ile kayıt olunduğunda Firebase Auth hesabı açıldı; ancak ana kabuk ekranında `Ad Soyad: -`, `Aktif Çalışma Alanı: Henüz yok`, `Aktif Rol: -` göründü.
+- **Kök Neden:** `AuthRepository.register()` aynı `WriteBatch` içinde `users`, `app_settings`, `households`, `household_members` ve `audit_logs` dokümanlarını oluştururken, `firestore.rules` içindeki `audit_logs` `allow create` kuralı `canWriteMemberContent()` (`exists()` / `get()`) çağırıyordu. `exists()`/`get()` batch öncesi durumu okuduğu için yeni oluşturulan `household_members` dokümanını göremedi ve `permission-denied` ile tüm `WriteBatch` geri alındı; ancak Auth oturumu açık kaldığı için router kullanıcıyı kabuk ekranına yönlendirdi.
+- **Düzeltme:**
+  1. `firestore.rules` içinde `isHouseholdMemberAfter()` ve `canWriteMemberContentAfter()` (`existsAfter()` / `getAfter()`) yardımcıları eklendi ve `audit_logs` `allow create` kuralı `canWriteMemberContentAfter` kullanacak şekilde güncellendi; `household_members` `allow create` kuralına `existsAfter(...)` koruması eklendi.
+  2. `AuthRepository.ensureUserSetupCompleted()` ve `AuthController.completeMissingSetup()` kurtarma akışı eklendi.
+  3. `HomeShellPlaceholderScreen` üzerinde `profileAsync` ve `membershipsAsync` hataları `ErrorView` ile açıkça gösterilir hale getirildi ve eksik kurulum durumunda **"Kurulumu Tamamla"** butonu eklendi.

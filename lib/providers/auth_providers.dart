@@ -126,6 +126,14 @@ class AuthController extends AsyncNotifier<void> {
     return !state.hasError;
   }
 
+  Future<bool> completeMissingSetup() async {
+    state = const AsyncLoading<void>();
+    state = await AsyncValue.guard(() {
+      return ref.read(authRepositoryProvider).ensureUserSetupCompleted();
+    });
+    return !state.hasError;
+  }
+
   Future<void> signOut() async {
     state = const AsyncLoading<void>();
     state = await AsyncValue.guard(() {

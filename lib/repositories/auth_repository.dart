@@ -51,33 +51,70 @@ class AuthRepository {
       throw const AuthException('Kullanıcı hesabı oluşturulamadı.');
     }
 
+    await _commitInitialSetupBatch(
+      uid: user.uid,
+      email: email.trim(),
+      displayName: displayName.trim(),
+      defaultCurrency: defaultCurrency,
+    );
+  }
+
+  /// Firebase Auth oturumu açık olmasına rağmen Firestore profil/çalışma alanı
+  /// kurulumu eksik kalmış kullanıcılar için kurulumu tamamlar.
+  Future<void> ensureUserSetupCompleted() async {
+    final user = _authService.currentUser;
+    if (user == null) {
+      throw const AuthException('Aktif oturum bulunamadı.');
+    }
+
+    final existingUser = await _firestoreService
+        .doc(FirestoreCollections.users, user.uid)
+        .get();
+    if (existingUser.exists) return;
+
+    final fallbackName = (user.displayName?.trim().isNotEmpty ?? false)
+        ? user.displayName!.trim()
+        : (user.email?.split('@').first ?? 'Kullanıcı');
+
+    await _commitInitialSetupBatch(
+      uid: user.uid,
+      email: user.email ?? '',
+      displayName: fallbackName,
+      defaultCurrency: AppConstants.defaultCurrency,
+    );
+  }
+
+  Future<void> _commitInitialSetupBatch({
+    required String uid,
+    required String email,
+    required String displayName,
+    required String defaultCurrency,
+  }) async {
     final now = DateTime.now();
-    final trimmedName = displayName.trim();
-    final trimmedEmail = email.trim();
 
     final householdRef =
         _firestoreService.collection(FirestoreCollections.households).doc();
     final memberDocId =
-        HouseholdMemberModel.buildDocId(householdRef.id, user.uid);
+        HouseholdMemberModel.buildDocId(householdRef.id, uid);
     final memberRef = _firestoreService.doc(
       FirestoreCollections.householdMembers,
       memberDocId,
     );
     final userRef = _firestoreService.doc(
       FirestoreCollections.users,
-      user.uid,
+      uid,
     );
     final settingsRef = _firestoreService.doc(
       FirestoreCollections.appSettings,
-      user.uid,
+      uid,
     );
     final auditRef =
         _firestoreService.collection(FirestoreCollections.auditLogs).doc();
 
     final userModel = UserModel(
-      uid: user.uid,
-      email: trimmedEmail,
-      displayName: trimmedName,
+      uid: uid,
+      email: email,
+      displayName: displayName,
       defaultCurrency: defaultCurrency,
       activeHouseholdId: householdRef.id,
       globalRole: GlobalUserRole.user,
@@ -86,7 +123,7 @@ class AuthRepository {
     );
 
     final settingsModel = AppSettingsModel(
-      userId: user.uid,
+      userId: uid,
       themeMode: AppThemePreference.light,
       language: AppConstants.defaultLanguage,
       enableInAppAlerts: true,
@@ -99,7 +136,7 @@ class AuthRepository {
       name: 'Kişisel Bütçem',
       type: HouseholdType.personal,
       currency: defaultCurrency,
-      ownerId: user.uid,
+      ownerId: uid,
       isArchived: false,
       createdAt: now,
       updatedAt: now,
@@ -108,7 +145,7 @@ class AuthRepository {
     final memberModel = HouseholdMemberModel(
       id: memberDocId,
       householdId: householdRef.id,
-      userId: user.uid,
+      userId: uid,
       role: HouseholdRole.owner,
       status: MembershipStatus.active,
       joinedAt: now,
@@ -117,7 +154,7 @@ class AuthRepository {
     final auditLogModel = AuditLogModel(
       id: auditRef.id,
       householdId: householdRef.id,
-      actorId: user.uid,
+      actorId: uid,
       action: AuditAction.create,
       entityType: FirestoreCollections.households,
       entityId: householdRef.id,
