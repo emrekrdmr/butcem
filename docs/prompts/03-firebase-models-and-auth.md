@@ -21,3 +21,12 @@
 5. **Dokümantasyon ve Testler:**
    - `docs/modules/authentication.md` oluşturuldu.
    - `test/models/models_serialization_test.dart`, `test/screens/auth_screens_test.dart` ve `test/widget_test.dart` eklendi/güncellendi.
+
+---
+
+## Düzeltme Notu (Android Gradle / Kotlin & Firebase SDK Uyumluluğu)
+- **Sorun 1:** Android Studio'da derleme sırasında `firebase_auth-7.0.1` eklentisinin `kotlin { compilerOptions { ... } }` bloğunun Kotlin `1.8.22` ile uyumsuz olduğu (`Could not find method compilerOptions()`) görüldü.
+- **Sorun 2:** `android/settings.gradle.kts` içinde Kotlin `2.1.0` yükseltmesi ve `minSdk 24` sonrasında `firebase_auth-7.0.1`'in getirdiği `firebase-auth-25.0.0` bağımlılığının Kotlin `2.4.0` metadata'sıyla derlendiği (`expected version is 2.1.0`) tespit edildi.
+- **Kalıcı Çözüm:**
+  1. `pubspec.yaml` içinde Firebase paketleri Flutter 3.29.1 ve Gradle 8.10.2 / AGP 8.7.0 ile tam uyumlu kararlı sürümlere sabitlendi: `firebase_core: ^3.12.1` (`3.15.2`), `firebase_auth: ^5.5.1` (`5.7.0`), `cloud_firestore: ^5.6.5` (`5.6.12`).
+  2. `android/settings.gradle.kts` içinde `org.jetbrains.kotlin.android` sürümü `"2.1.0"`, `android/app/build.gradle.kts` içinde `minSdk = maxOf(flutter.minSdkVersion, 24)` ve `ndkVersion = flutter.ndkVersion` olarak doğrulandı.
