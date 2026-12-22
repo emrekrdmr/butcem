@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../core/routing/app_router.dart';
 import '../../core/utils/finance_ui_helpers.dart';
 import '../../providers/auth_providers.dart';
+import '../../providers/finance_providers.dart';
+import '../../providers/governance_providers.dart';
 import '../../providers/planning_providers.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -274,6 +276,8 @@ class _MoreTab extends ConsumerWidget {
     final profile = ref.watch(currentUserProfileProvider).value;
     final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
     final activeRole = ref.watch(activeMembershipRoleProvider);
+    final unreadCount = ref.watch(unreadNotificationsCountProvider);
+    final canManage = ref.watch(canManageStructureProvider);
     final isSigningOut = ref.watch(authControllerProvider).isLoading;
 
     return Scaffold(
@@ -289,6 +293,8 @@ class _MoreTab extends ConsumerWidget {
                 '${authUser?.email ?? '-'}\n${FinanceUiHelpers.roleLabel(activeRole)}\nAlan: ${activeHouseholdId ?? '-'}',
               ),
               isThreeLine: true,
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push(AppRoutes.profile),
             ),
           ),
           const SizedBox(height: 12),
@@ -298,7 +304,6 @@ class _MoreTab extends ConsumerWidget {
                 ListTile(
                   leading: const Icon(Icons.account_balance_wallet_outlined),
                   title: const Text('Hesaplar / Cüzdanlar'),
-                  subtitle: const Text('Nakit, banka ve kart hesaplarını yönet'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push(AppRoutes.accounts),
                 ),
@@ -306,10 +311,67 @@ class _MoreTab extends ConsumerWidget {
                 ListTile(
                   leading: const Icon(Icons.category_outlined),
                   title: const Text('Kategoriler'),
-                  subtitle: const Text('Gelir ve gider kategorilerini yönet'),
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push(AppRoutes.categories),
                 ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.fact_check_outlined),
+                  title: const Text('Harcama Onayları'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push(AppRoutes.approvals),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.bar_chart_rounded),
+                  title: const Text('Raporlar & İstatistikler'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push(AppRoutes.reports),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.notifications_outlined),
+                  title: const Text('Bildirimler'),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      if (unreadCount > 0)
+                        Badge(label: Text('$unreadCount')),
+                      const SizedBox(width: 4),
+                      const Icon(Icons.chevron_right_rounded),
+                    ],
+                  ),
+                  onTap: () => context.push(AppRoutes.notifications),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Column(
+              children: <Widget>[
+                ListTile(
+                  leading: const Icon(Icons.groups_outlined),
+                  title: const Text('Bütçe Alanı & Üyeler'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push(AppRoutes.households),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.settings_outlined),
+                  title: const Text('Ayarlar'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push(AppRoutes.settings),
+                ),
+                if (canManage) ...<Widget>[
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.admin_panel_settings_outlined),
+                    title: const Text('Denetim Kayıtları & Roller'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push(AppRoutes.auditLogs),
+                  ),
+                ],
               ],
             ),
           ),

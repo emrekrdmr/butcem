@@ -6,6 +6,8 @@ import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
 import '../../screens/accounts/accounts_screen.dart';
+import '../../screens/admin/admin_audit_screen.dart';
+import '../../screens/approvals/expense_approvals_screen.dart';
 import '../../screens/auth/forgot_password_screen.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/auth/register_screen.dart';
@@ -13,7 +15,12 @@ import '../../screens/bills/recurring_bills_screen.dart';
 import '../../screens/budgets/budgets_screen.dart';
 import '../../screens/categories/categories_screen.dart';
 import '../../screens/goals/savings_goals_screen.dart';
+import '../../screens/household/household_management_screen.dart';
 import '../../screens/main_shell_screen.dart';
+import '../../screens/notifications/notifications_screen.dart';
+import '../../screens/profile/profile_screen.dart';
+import '../../screens/reports/reports_screen.dart';
+import '../../screens/settings/settings_screen.dart';
 import '../../screens/transactions/transaction_detail_screen.dart';
 import '../../screens/transactions/transaction_form_screen.dart';
 import '../../widgets/error_view.dart';
@@ -100,6 +107,12 @@ final appRouterProvider =
         return AppRoutes.dashboard;
       }
 
+      // Denetim kayıtları yalnızca owner veya admin tarafından açılabilir
+      if (location == AppRoutes.auditLogs &&
+          !ref.read(canManageStructureProvider)) {
+        return AppRoutes.dashboard;
+      }
+
       return null;
     },
     routes: <RouteBase>[
@@ -183,6 +196,48 @@ final appRouterProvider =
         path: AppRoutes.savingsGoals,
         builder: (BuildContext context, GoRouterState state) {
           return const SavingsGoalsScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.approvals,
+        builder: (BuildContext context, GoRouterState state) {
+          return const ExpenseApprovalsScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.reports,
+        builder: (BuildContext context, GoRouterState state) {
+          return const ReportsScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.notifications,
+        builder: (BuildContext context, GoRouterState state) {
+          return const NotificationsScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.households,
+        builder: (BuildContext context, GoRouterState state) {
+          return const HouseholdManagementScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.profile,
+        builder: (BuildContext context, GoRouterState state) {
+          return const ProfileScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.settings,
+        builder: (BuildContext context, GoRouterState state) {
+          return const SettingsScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.auditLogs,
+        builder: (BuildContext context, GoRouterState state) {
+          return const AdminAuditScreen();
         },
       ),
     ],

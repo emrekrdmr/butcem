@@ -65,7 +65,9 @@ service cloud.firestore {
     // 1. users
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow read: if isSignedIn() && (request.auth.uid == userId || isGlobalAdmin());
+      allow get: if isSignedIn() && (request.auth.uid == userId || isGlobalAdmin());
+      // Üye daveti için tekil e-posta aramasına izin verilir; toplu kullanıcı listeleme engellenir
+      allow list: if isSignedIn() && (isGlobalAdmin() || request.query.limit <= 1);
       allow create: if isSignedIn() &&
         request.auth.uid == userId &&
         request.resource.data.uid == userId &&

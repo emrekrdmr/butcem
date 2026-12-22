@@ -1,0 +1,29 @@
+# Modül 4: Onaylar, Bildirimler, Raporlar ve Çoklu Rol Yönetimi
+
+## 1. Modülün Amacı
+Ortak/aile bütçe çalışma alanlarında harcama onay akışını (`expense_approvals`), uygulama içi bildirim merkezini (`notifications`), gerçek veriye dayalı dönem/kategori/6 aylık nakit akışı raporlarını, çalışma alanı ve üye/rol yönetimini (`households`, `household_members`), kullanıcı profil/ayarlarını (`users`, `app_settings`) ve denetim/sistem rol yönetimini (`audit_logs`, `roles`) sağlar.
+
+---
+
+## 2. Kapsanan Ekranlar (19 Ekranın 13–19'u)
+13. `ExpenseApprovalsScreen` (`/approvals`): Bekleyen, onaylanan ve reddedilen talepler; talep oluşturma ve `owner`/`admin` onay/ret akışı.
+14. `ReportsScreen` (`/reports`): Dönem seçici (`yyyy-MM`), Gelir/Gider bar karşılaştırması, kategori bazlı dağılım ve son 6 ay nakit akışı.
+15. `NotificationsScreen` (`/notifications`): Okunmamış vurgulu bildirim listesi, tümünü okundu yapma ve silme.
+16. `HouseholdManagementScreen` (`/households`): Çalışma alanı seçme/oluşturma, e-posta veya UID ile üye ekleme, rol değiştirme ve üye çıkarma.
+17. `ProfileScreen` (`/profile`): Ad soyad düzenleme, rol/e-posta görüntüleme, şifre sıfırlama e-postası ve çıkış.
+18. `SettingsScreen` (`/settings`): `app_settings` üzerinden canlı tema (`system`/`light`/`dark`), bakiye gizleme ve uyarı tercihleri.
+19. `AdminAuditScreen` (`/audit-logs`): `audit_logs` denetim kayıtları (`owner`/`admin`) ve `roles` tanımları (`admin` seed).
+
+---
+
+## 3. Onay Akışı ve Atomik Tutarlılık
+- `ExpenseApprovalRepository.createApprovalRequest`, `transactions` içine `approvalStatus: 'pending'` ile bir işlem ve `expense_approvals` içine `status: 'pending'` ile bir talep yazar. Bekleyen işlem hesap bakiyesini ve bütçeyi **etkilemez**.
+- `ExpenseApprovalRepository.decideApproval` (`owner`/`admin`) tek `runTransaction` içinde:
+  - Onaylandıysa: `expense_approvals.status = 'approved'`, `transactions.approvalStatus = 'approved'`, `accounts.balanceMinor -= amountMinor`, eşleşen `budgets.spentMinor += amountMinor`, hedef kullanıcıya `notifications` ve `audit_logs` (`APPROVE`) yazar.
+  - Reddedildiyse: `rejected`, red nedeni, bildirim ve `audit_logs` (`REJECT`) yazar.
+
+---
+
+## 4. Güvenlik ve `firestore.rules` Uyumu
+- Üye daveti sırasında `owner` rolünün hedef kullanıcıyı e-posta ile bulabilmesi için `firestore.rules` içinde `users` koleksiyonuna `allow list: if isSignedIn() && (isGlobalAdmin() || request.query.limit <= 1);` kuralı eklenmiştir; toplu kullanıcı listelemesi hâlâ kapalıdır.
+- `audit_logs` okuma yalnızca `owner` ve `admin` rollerine açıktır; `app_router.dart` içinde de `/audit-logs` rotası korunur.
