@@ -9,7 +9,10 @@ import '../../screens/accounts/accounts_screen.dart';
 import '../../screens/auth/forgot_password_screen.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/auth/register_screen.dart';
+import '../../screens/bills/recurring_bills_screen.dart';
+import '../../screens/budgets/budgets_screen.dart';
 import '../../screens/categories/categories_screen.dart';
+import '../../screens/goals/savings_goals_screen.dart';
 import '../../screens/main_shell_screen.dart';
 import '../../screens/transactions/transaction_detail_screen.dart';
 import '../../screens/transactions/transaction_form_screen.dart';
@@ -29,7 +32,7 @@ abstract final class AppRoutes {
   static const String categories = '/categories';
   static const String budgets = '/budgets';
   static const String recurringBills = '/recurring-bills';
-  static const String savingsGoals = '/savings-goals';
+  static const String savingsGoals = '/goals';
   static const String approvals = '/approvals';
   static const String reports = '/reports';
   static const String notifications = '/notifications';
@@ -162,6 +165,24 @@ final appRouterProvider =
         path: AppRoutes.categories,
         builder: (BuildContext context, GoRouterState state) {
           return const CategoriesScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.budgets,
+        builder: (BuildContext context, GoRouterState state) {
+          return const BudgetsScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.recurringBills,
+        builder: (BuildContext context, GoRouterState state) {
+          return const RecurringBillsScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.savingsGoals,
+        builder: (BuildContext context, GoRouterState state) {
+          return const SavingsGoalsScreen();
         },
       ),
     ],

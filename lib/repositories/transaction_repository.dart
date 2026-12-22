@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../core/constants/app_constants.dart';
 import '../core/errors/app_exception.dart';
 import '../core/utils/balance_calculator.dart';
+import '../core/utils/planning_calculator.dart';
 import '../models/firestore_converters.dart';
 import '../models/models.dart';
 import '../services/firestore_service.dart';
@@ -93,11 +94,13 @@ class TransactionRepository {
     );
 
     final deltas = BalanceCalculator.deltasForTransaction(tx);
+    final budgetDeltas = _budgetDeltasForTx(tx);
 
     await _firestoreService.runTransaction((transaction) async {
-      await _applyBalanceDeltas(
+      await _applyBalanceAndBudgetDeltas(
         transaction: transaction,
-        deltas: deltas,
+        accountDeltas: deltas,
+        budgetDeltas: budgetDeltas,
         now: now,
       );
 
@@ -156,6 +159,7 @@ class TransactionRepository {
       oldTx: oldTx,
       newTx: newTx,
     );
+    final budgetDeltas = _budgetDeltasForUpdate(oldTx: oldTx, newTx: newTx);
 
     final txRef = _firestoreService.doc(
       FirestoreCollections.transactions,
@@ -165,9 +169,10 @@ class TransactionRepository {
         _firestoreService.collection(FirestoreCollections.auditLogs).doc();
 
     await _firestoreService.runTransaction((transaction) async {
-      await _applyBalanceDeltas(
+      await _applyBalanceAndBudgetDeltas(
         transaction: transaction,
-        deltas: deltas,
+        accountDeltas: deltas,
+        budgetDeltas: budgetDeltas,
         now: now,
       );
 
@@ -209,6 +214,7 @@ class TransactionRepository {
   }) async {
     final now = DateTime.now();
     final deltas = BalanceCalculator.reverseDeltasForTransaction(tx);
+    final budgetDeltas = _budgetDeltasForTx(tx, multiplier: -1);
     final txRef = _firestoreService.doc(
       FirestoreCollections.transactions,
       tx.id,
@@ -217,9 +223,10 @@ class TransactionRepository {
         _firestoreService.collection(FirestoreCollections.auditLogs).doc();
 
     await _firestoreService.runTransaction((transaction) async {
-      await _applyBalanceDeltas(
+      await _applyBalanceAndBudgetDeltas(
         transaction: transaction,
-        deltas: deltas,
+        accountDeltas: deltas,
+        budgetDeltas: budgetDeltas,
         now: now,
       );
 
@@ -241,15 +248,14 @@ class TransactionRepository {
     });
   }
 
-  Future<void> _applyBalanceDeltas({
+  Future<void> _applyBalanceAndBudgetDeltas({
     required Transaction transaction,
-    required Map<String, int> deltas,
+    required Map<String, int> accountDeltas,
+    required Map<String, int> budgetDeltas,
     required DateTime now,
   }) async {
-    if (deltas.isEmpty) return;
-
-    final snapshots = <String, DocumentSnapshot<Map<String, dynamic>>>{};
-    for (final accountId in deltas.keys) {
+    final accountSnapshots = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+    for (final accountId in accountDeltas.keys) {
       final ref = _firestoreService.doc(
         FirestoreCollections.accounts,
         accountId,
@@ -258,11 +264,23 @@ class TransactionRepository {
       if (!snap.exists || snap.data() == null) {
         throw const NotFoundException('İlgili hesap bulunamadı.');
       }
-      snapshots[accountId] = snap;
+      accountSnapshots[accountId] = snap;
     }
 
-    for (final entry in deltas.entries) {
-      final snap = snapshots[entry.key]!;
+    final budgetSnapshots = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+    for (final budgetId in budgetDeltas.keys) {
+      final ref = _firestoreService.doc(
+        FirestoreCollections.budgets,
+        budgetId,
+      );
+      final snap = await transaction.get(ref);
+      if (snap.exists && snap.data() != null) {
+        budgetSnapshots[budgetId] = snap;
+      }
+    }
+
+    for (final entry in accountDeltas.entries) {
+      final snap = accountSnapshots[entry.key]!;
       final currentBalance =
           FirestoreConverters.parseInt(snap.data()!['balanceMinor']);
       final newBalance = currentBalance + entry.value;
@@ -272,6 +290,55 @@ class TransactionRepository {
         'updatedAt': FirestoreConverters.toTimestamp(now),
       });
     }
+
+    for (final entry in budgetDeltas.entries) {
+      final snap = budgetSnapshots[entry.key];
+      if (snap == null) continue;
+      final currentSpent =
+          FirestoreConverters.parseInt(snap.data()!['spentMinor']);
+      final rawNewSpent = currentSpent + entry.value;
+      final newSpent = rawNewSpent < 0 ? 0 : rawNewSpent;
+
+      transaction.update(snap.reference, <String, dynamic>{
+        'spentMinor': newSpent,
+        'updatedAt': FirestoreConverters.toTimestamp(now),
+      });
+    }
+  }
+
+  Map<String, int> _budgetDeltasForTx(
+    TransactionModel tx, {
+    int multiplier = 1,
+  }) {
+    if (tx.type != TransactionType.expense ||
+        tx.approvalStatus != ApprovalStatus.approved ||
+        tx.categoryId == null ||
+        tx.categoryId!.isEmpty) {
+      return const <String, int>{};
+    }
+    final periodMonth =
+        PlanningCalculator.periodMonthFromDate(tx.transactionDate);
+    final budgetId = PlanningCalculator.buildBudgetDocId(
+      householdId: tx.householdId,
+      periodMonth: periodMonth,
+      categoryId: tx.categoryId!,
+    );
+    return <String, int>{budgetId: tx.amountMinor * multiplier};
+  }
+
+  Map<String, int> _budgetDeltasForUpdate({
+    required TransactionModel oldTx,
+    required TransactionModel newTx,
+  }) {
+    final combined = Map<String, int>.from(
+      _budgetDeltasForTx(oldTx, multiplier: -1),
+    );
+    final next = _budgetDeltasForTx(newTx);
+    for (final entry in next.entries) {
+      combined[entry.key] = (combined[entry.key] ?? 0) + entry.value;
+    }
+    combined.removeWhere((_, value) => value == 0);
+    return combined;
   }
 
   void _validateTransactionInput({

@@ -5,7 +5,7 @@ import 'package:go_router/go_router.dart';
 import '../../core/routing/app_router.dart';
 import '../../core/utils/finance_ui_helpers.dart';
 import '../../providers/auth_providers.dart';
-import '../../widgets/empty_state_view.dart';
+import '../../providers/planning_providers.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
 import 'dashboard/dashboard_screen.dart';
@@ -21,11 +21,27 @@ class MainShellScreen extends ConsumerStatefulWidget {
 
 class _MainShellScreenState extends ConsumerState<MainShellScreen> {
   int _selectedIndex = 0;
+  String? _syncedHouseholdId;
+
+  void _triggerLazySyncIfNeeded(String? householdId) {
+    if (householdId == null ||
+        householdId.isEmpty ||
+        _syncedHouseholdId == householdId) {
+      return;
+    }
+    _syncedHouseholdId = householdId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref.read(planningSyncControllerProvider.notifier).syncNow();
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
     final profileAsync = ref.watch(currentUserProfileProvider);
     final membershipsAsync = ref.watch(userMembershipsProvider);
+    final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
+    _triggerLazySyncIfNeeded(activeHouseholdId);
 
     if (profileAsync.isLoading || membershipsAsync.isLoading) {
       return const Scaffold(
@@ -62,7 +78,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     const pages = <Widget>[
       DashboardScreen(),
       TransactionListScreen(),
-      _PlanPlaceholderTab(),
+      _PlanHubTab(),
       _MoreTab(),
     ];
 
@@ -192,18 +208,58 @@ class _MissingSetupRecoveryScaffold extends ConsumerWidget {
   }
 }
 
-class _PlanPlaceholderTab extends StatelessWidget {
-  const _PlanPlaceholderTab();
+class _PlanHubTab extends StatelessWidget {
+  const _PlanHubTab();
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Planlama')),
-      body: const EmptyStateView(
-        icon: Icons.event_note_outlined,
-        title: 'Planlama Modülü Yakında',
-        description:
-            'Bütçe limitleri, tekrarlayan kurallar, faturalar ve birikim hedefleri bir sonraki adımda (Adım 5) eklenecektir.',
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.pie_chart_outline_rounded),
+              ),
+              title: const Text('Bütçeler & Limitler'),
+              subtitle: const Text(
+                'Aylık kategori limitleri ve %80 / %100 eşik takibi',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push(AppRoutes.budgets),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.receipt_long_outlined),
+              ),
+              title: const Text('Faturalar & Tekrarlayan Kurallar'),
+              subtitle: const Text(
+                'Yaklaşan faturalar, ödeme işaretleme ve düzenli kurallar',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push(AppRoutes.recurringBills),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(
+                child: Icon(Icons.savings_outlined),
+              ),
+              title: const Text('Birikim Hedefleri'),
+              subtitle: const Text(
+                'Hedef tutarlar, ilerleme takibi ve katkı geçmişi',
+              ),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: () => context.push(AppRoutes.savingsGoals),
+            ),
+          ),
+        ],
       ),
     );
   }
