@@ -9,7 +9,25 @@ import '../../core/utils/validators.dart';
 import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
+import '../../providers/governance_providers.dart';
 import '../../widgets/empty_state_view.dart';
+
+/// `member` rolü için gider tutarının çalışma alanı onay eşiğini aşıp
+/// aşmadığını belirler.
+bool requiresApprovalForExpense({
+  required HouseholdRole? role,
+  required int? approvalThresholdMinor,
+  required TransactionType type,
+  required int amountMinor,
+  required bool isEditing,
+}) {
+  if (isEditing || type != TransactionType.expense) return false;
+  if (role != HouseholdRole.member) return false;
+  if (approvalThresholdMinor == null || approvalThresholdMinor <= 0) {
+    return false;
+  }
+  return amountMinor > approvalThresholdMinor;
+}
 
 class TransactionFormScreen extends ConsumerStatefulWidget {
   const TransactionFormScreen({
@@ -103,6 +121,41 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
 
     setState(() => _isSaving = true);
     try {
+      final activeHousehold = ref.read(activeHouseholdProvider);
+      final role = ref.read(activeMembershipRoleProvider);
+      final needsApproval = requiresApprovalForExpense(
+        role: role,
+        approvalThresholdMinor: activeHousehold?.approvalThresholdMinor,
+        type: _type,
+        amountMinor: amountMinor,
+        isEditing: _isEditing,
+      );
+
+      if (needsApproval) {
+        await ref
+            .read(expenseApprovalRepositoryProvider)
+            .createApprovalRequest(
+              householdId: householdId,
+              accountId: _accountId!,
+              categoryId: _categoryId!,
+              amountMinor: amountMinor,
+              title: _titleController.text,
+              note: _noteController.text,
+              transactionDate: _transactionDate,
+              requestedBy: user.uid,
+            );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Tutar onay eşiğini (${MoneyUtils.formatMinor(activeHousehold!.approvalThresholdMinor!)}) aştığı için Harcama Onay Talebi olarak gönderildi.',
+            ),
+          ),
+        );
+        context.pop();
+        return;
+      }
+
       final repo = ref.read(transactionRepositoryProvider);
       if (_isEditing) {
         await repo.updateTransaction(
@@ -209,6 +262,15 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
       _categoryId ??= effectiveCategoryId;
     }
 
+    final activeHousehold = ref.watch(activeHouseholdProvider);
+    final role = ref.watch(activeMembershipRoleProvider);
+    final thresholdMinor = activeHousehold?.approvalThresholdMinor;
+    final showThresholdNotice = !_isEditing &&
+        role == HouseholdRole.member &&
+        _type == TransactionType.expense &&
+        thresholdMinor != null &&
+        thresholdMinor > 0;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(_isEditing ? 'İşlemi Düzenle' : 'Yeni İşlem'),
@@ -225,6 +287,19 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: <Widget>[
+                    if (showThresholdNotice) ...<Widget>[
+                      Card(
+                        color: Theme.of(context).colorScheme.secondaryContainer,
+                        child: Padding(
+                          padding: const EdgeInsets.all(12),
+                          child: Text(
+                            'Bilgi: ${MoneyUtils.formatMinor(thresholdMinor)} üzerindeki giderler onay talebi olarak gönderilir.',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
                     SegmentedButton<TransactionType>(
                       segments: const <ButtonSegment<TransactionType>>[
                         ButtonSegment<TransactionType>(

@@ -86,4 +86,11 @@ function hasRole(householdId, allowedRoles) {
 2. **Alan Bazlı Kısıtlama:** `member` rolü bir `transactions` kaydını güncellerken `createdBy == request.auth.uid` kontrolü yapılır ve `approvalStatus` alanını kendi başına `approved` yapması (eğer onay eşiği üstündeyse) engellenir.
 3. **`audit_logs` Değiştirilemezliği:** `allow update, delete: if false;` kuralı ile denetim kayıtlarının sonradan silinmesi veya değiştirilmesi tamamen kapatılır.
 4. **Kişisel Veri İzolasyonu:** `users/{userId}` ve `app_settings/{userId}` dokümanlarına yalnızca `request.auth.uid == userId` (veya okuma için `isGlobalAdmin()`) erişebilir.
-5. **Veri Tipi ve Değer Doğrulama:** `transactions` yazımında `request.resource.data.amountMinor is int && request.resource.data.amountMinor > 0` gibi temel şema kontrolleri de `firestore.rules` içinde doğrulanır.
+5. **Veri Tipi ve Değer Doğrulama:** `transactions` yazımında `request.resource.data.amountMinor is int && request.resource.data.amountMinor > 0` ve `canCreateApprovedTransaction(...)` ile onay eşiği kontrolleri `firestore.rules` içinde doğrulanır.
+
+---
+
+## 5. Bilinen Spark Plan Sınırları (Dürüst Güvenlik Notu)
+Bu proje Cloud Functions olmadan ücretsiz **Firebase Spark** planında çalıştığı için iki mimari sınır bilinçli olarak dokümante edilmiştir:
+1. **İstemci Tarafı `runTransaction` Güveni:** `member` rolü işlem eklerken, fatura öderken veya hedefe katkı yaparken `accounts.balanceMinor`, `budgets.spentMinor` ve `savings_goals.currentAmountMinor` alanlarını istemci SDK üzerinden atomik olarak günceller. Cloud Functions olmadığı için `firestore.rules` güncellenen bakiye farkının arkasındaki işlemin matematiksel doğruluğunu sunucuda yeniden hesaplayamaz; yalnızca alan beyaz listesi (`affectedKeys().hasOnly(...)`) ve rol kontrolü uygular.
+2. **E-posta ile Üye Daveti (`users` `limit <= 1`):** `owner` rolünün çalışma alanına e-posta ile üye ekleyebilmesi için `users` koleksiyonunda `allow list: if isSignedIn() && (isGlobalAdmin() || request.query.limit <= 1);` kuralı tanımlanmıştır. Toplu liste çekimi engellenmiş olsa da, oturum açmış bir kullanıcının tekil sorgularla e-posta kontrolü yapabilmesi Spark plan kapsamında bir tasarım ödünüdür.

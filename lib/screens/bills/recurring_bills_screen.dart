@@ -402,6 +402,24 @@ class RecurringBillsScreen extends ConsumerWidget {
                             }
                           },
                         ),
+                      const SizedBox(height: 10),
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: nextRunAt,
+                            firstDate: DateTime(2020),
+                            lastDate: DateTime(2035),
+                          );
+                          if (picked != null) {
+                            setDialogState(() => nextRunAt = picked);
+                          }
+                        },
+                        icon: const Icon(Icons.calendar_today_outlined),
+                        label: Text(
+                          'Başlangıç / Sonraki: ${FinanceUiHelpers.formatDate(nextRunAt)}',
+                        ),
+                      ),
                     ],
                   ),
                 ),

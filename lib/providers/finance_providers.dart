@@ -7,6 +7,7 @@ import '../repositories/account_repository.dart';
 import '../repositories/category_repository.dart';
 import '../repositories/transaction_repository.dart';
 import 'auth_providers.dart';
+import 'governance_providers.dart';
 
 final accountRepositoryProvider = Provider<AccountRepository>((ref) {
   return AccountRepository(
@@ -198,15 +199,27 @@ final dashboardSummaryProvider = Provider<AsyncValue<DashboardSummary>>((ref) {
   );
 });
 
-class HideBalancesNotifier extends Notifier<bool> {
+class HideBalancesOverrideNotifier extends Notifier<bool?> {
   @override
-  bool build() => false;
+  bool? build() => null;
 
-  void toggle() => state = !state;
+  void toggle(bool currentEffectiveValue) {
+    state = !currentEffectiveValue;
+  }
 }
 
-final hideBalancesProvider =
-    NotifierProvider<HideBalancesNotifier, bool>(HideBalancesNotifier.new);
+final hideBalancesOverrideProvider =
+    NotifierProvider<HideBalancesOverrideNotifier, bool?>(
+  HideBalancesOverrideNotifier.new,
+);
+
+/// Özet ekranında bakiye gizleme durumu: önce oturum içi kullanıcı geçişini,
+/// yoksa `app_settings.hideBalancesOnHome` değerini kullanır.
+final hideBalancesProvider = Provider<bool>((ref) {
+  final override = ref.watch(hideBalancesOverrideProvider);
+  if (override != null) return override;
+  return ref.watch(appSettingsProvider).value?.hideBalancesOnHome ?? false;
+});
 
 /// Kullanıcının aktif çalışma alanında işlem oluşturabilme yetkisi (`owner`, `admin`, `member`).
 final canWriteTransactionsProvider = Provider<bool>((ref) {

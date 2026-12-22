@@ -21,7 +21,7 @@ Bu doküman, **Bütçem** uygulamasının tüm ekranlarını, her ekranın amac�
 | 9 | **Categories** | `/categories` | Gelir/gider kategorilerini, ikon ve renklerini yönetme | Görüntüleme: Tümü; Ekleme/Düzenleme: `admin`, `owner` |
 | 10 | **Budgets & Limits** | `/budgets` | Kategori bazlı aylık/dönemsel harcama limitleri belirleme ve gerçekleşme oranı izleme | Görüntüleme: Tümü; Yönetim: `admin`, `owner` |
 | 11 | **Recurring Rules & Bills** | `/recurring-bills` | Düzenli gelir/gider kurallarını ve faturaları yönetme, ödendi olarak işaretleme | Görüntüleme: Tümü; Yönetim: `admin`, `owner`, `member` (ödeme işaretleme) |
-| 12 | **Savings Goals** | `/savings-goals` | Birikim hedeflerini takip etme ve hedeflere katkı (`goal_contributions`) ekleme | Görüntüleme: Tümü; Katkı: `admin`, `owner`, `member`; Hedef yönetimi: `admin`, `owner` |
+| 12 | **Savings Goals** | `/goals` | Birikim hedeflerini takip etme ve hedeflere katkı (`goal_contributions`) ekleme | Görüntüleme: Tümü; Katkı: `admin`, `owner`, `member`; Hedef yönetimi: `admin`, `owner` |
 | 13 | **Expense Approvals** | `/approvals` | Ortak bütçede onay bekleyen harcama taleplerini inceleme, onaylama veya reddetme | Görüntüleme: Tümü (kendi talepleri/tümü); Onay/Ret: `admin`, `owner` |
 | 14 | **Reports & Statistics** | `/reports` | Tarih aralığına göre kategori dağılımı, nakit akışı ve trend grafikleri | `admin`, `owner`, `member`, `viewer` |
 | 15 | **Notifications** | `/notifications` | Bütçe aşımı, fatura yaklaşması, onay sonucu gibi uygulama içi bildirimleri listeleme | `admin`, `owner`, `member`, `viewer` |

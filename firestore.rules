@@ -61,6 +61,17 @@ service cloud.firestore {
       return value is int && value > 0;
     }
 
+    function canCreateApprovedTransaction(householdId, txType, amountMinor, approvalStatus) {
+      let householdData = get(/databases/$(database)/documents/households/$(householdId)).data;
+      return approvalStatus == 'pending' ||
+        isOwnerOrAdmin(householdId) ||
+        txType != 'expense' ||
+        !('approvalThresholdMinor' in householdData) ||
+        householdData.approvalThresholdMinor == null ||
+        householdData.approvalThresholdMinor <= 0 ||
+        amountMinor <= householdData.approvalThresholdMinor;
+    }
+
     // -------------------------------------------------------------------------
     // 1. users
     // -------------------------------------------------------------------------
@@ -158,7 +169,13 @@ service cloud.firestore {
       allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
       allow create: if canWriteMemberContent(request.resource.data.householdId) &&
         request.resource.data.createdBy == request.auth.uid &&
-        isPositiveInt(request.resource.data.amountMinor);
+        isPositiveInt(request.resource.data.amountMinor) &&
+        canCreateApprovedTransaction(
+          request.resource.data.householdId,
+          request.resource.data.type,
+          request.resource.data.amountMinor,
+          request.resource.data.approvalStatus
+        );
       allow update: if householdUnchanged() &&
         isPositiveInt(request.resource.data.amountMinor) && (
           isOwnerOrAdmin(resource.data.householdId) ||
@@ -261,11 +278,9 @@ service cloud.firestore {
     // -------------------------------------------------------------------------
     match /notifications/{notificationId} {
       allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isGlobalAdmin());
-      allow create: if isSignedIn() && (
-        request.resource.data.userId == request.auth.uid ||
-        (request.resource.data.householdId != null &&
-         canWriteMemberContent(request.resource.data.householdId))
-      );
+      allow create: if isSignedIn() &&
+        request.resource.data.householdId != null &&
+        canWriteMemberContent(request.resource.data.householdId);
       allow update: if isSignedIn() &&
         resource.data.userId == request.auth.uid &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);

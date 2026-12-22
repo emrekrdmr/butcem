@@ -32,7 +32,6 @@ abstract final class AppRoutes {
   static const String register = '/register';
   static const String forgotPassword = '/forgot-password';
   static const String dashboard = '/dashboard';
-  static const String transactions = '/transactions';
   static const String transactionForm = '/transactions/form';
   static const String transactionDetail = '/transactions/:id';
   static const String accounts = '/accounts';

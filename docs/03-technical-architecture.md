@@ -50,9 +50,9 @@ Uygulama, sorumlulukların net ayrımı (Separation of Concerns) ilkesiyle 5 kat
 
 ---
 
-## 2. Seçilen State Management: `flutter_riverpod`
+## 2. Seçilen State Management: `flutter_riverpod` (`^3.3.2`)
 
-Bu projede durum yönetimi çözümü olarak **Riverpod (`flutter_riverpod`)** seçilmiştir.
+Bu projede durum yönetimi çözümü olarak **Riverpod (`flutter_riverpod: ^3.3.2`)** seçilmiştir. (Kullanılan temel sürümler: Flutter `3.29.1`, Dart `3.7.0`, `firebase_core: ^3.12.1`, `firebase_auth: ^5.5.1`, `cloud_firestore: ^5.6.5`, `go_router: ^17.0.0`, `Kotlin 2.1.0`, `AGP 8.7.0`, `Gradle 8.10.2`.)
 
 ### Seçim Gerekçeleri
 1. **Derleme Zamanı Güvenliği (Compile-time Safety):** Classic `Provider` paketindeki `ProviderNotFoundException` çalışma zamanı hatalarını ortadan kaldırır.

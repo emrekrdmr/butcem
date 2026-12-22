@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/utils/finance_ui_helpers.dart';
+import '../../core/utils/money_utils.dart';
 import '../../core/utils/validators.dart';
 import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
@@ -198,6 +199,126 @@ class HouseholdManagementScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _showThresholdDialog(
+    BuildContext context,
+    WidgetRef ref,
+    HouseholdModel household,
+  ) async {
+    final ctrl = TextEditingController(
+      text: household.approvalThresholdMinor != null
+          ? '${household.approvalThresholdMinor! ~/ 100},${(household.approvalThresholdMinor! % 100).toString().padLeft(2, '0')}'
+          : '',
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Harcama Onay Eşiği'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            const Text(
+              'Üyelerin (member) bu tutarın üzerindeki giderleri doğrudan işlemek yerine onay talebi olarak gönderir. Boş bırakırsanız eşik kapatılır.',
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(
+                labelText: 'Eşik Tutarı (₺)',
+                hintText: 'Örn. 5000,00',
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              final user = ref.read(authStateProvider).value;
+              if (user == null) return;
+              final raw = ctrl.text.trim();
+              final threshold =
+                  raw.isEmpty ? null : MoneyUtils.parseToPositiveMinor(raw);
+              if (raw.isNotEmpty && threshold == null) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(
+                    content: Text("Lütfen 0'dan büyük geçerli bir tutar girin."),
+                  ),
+                );
+                return;
+              }
+              try {
+                await ref
+                    .read(householdRepositoryProvider)
+                    .updateApprovalThreshold(
+                      household: household,
+                      thresholdMinor: threshold,
+                      actorId: user.uid,
+                    );
+                ref.invalidate(userHouseholdsProvider);
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              } catch (e) {
+                if (context.mounted) {
+                  final msg = e is AppException ? e.message : e.toString();
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(msg)));
+                }
+              }
+            },
+            child: const Text('Kaydet'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmLeaveHousehold(
+    BuildContext context,
+    WidgetRef ref,
+    HouseholdMemberModel member,
+    String userId,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Çalışma Alanından Ayrıl'),
+        content: const Text(
+          'Bu ortak bütçe çalışma alanından ayrılmak istediğinize emin misiniz?',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Vazgeç'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('Ayrıl'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await ref.read(householdRepositoryProvider).leaveHousehold(
+            member: member,
+            userId: userId,
+          );
+      ref.invalidate(userHouseholdsProvider);
+    } catch (e) {
+      if (context.mounted) {
+        final msg = e is AppException ? e.message : e.toString();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final householdsAsync = ref.watch(userHouseholdsProvider);
@@ -258,23 +379,34 @@ class HouseholdManagementScreen extends ConsumerWidget {
                       ),
                       title: Text(h.name),
                       subtitle: Text(
-                        h.type == HouseholdType.shared
-                            ? 'Ortak / Aile Bütçesi'
-                            : 'Bireysel Bütçe',
+                        '${h.type == HouseholdType.shared ? 'Ortak / Aile Bütçesi' : 'Bireysel Bütçe'}'
+                        '${h.approvalThresholdMinor != null ? ' • Onay Eşiği: ${MoneyUtils.formatMinor(h.approvalThresholdMinor!)}' : ''}',
                       ),
-                      trailing: isSelected
-                          ? const Icon(Icons.check_circle_rounded)
-                          : TextButton(
-                              onPressed: currentUser == null
-                                  ? null
-                                  : () => ref
-                                      .read(householdRepositoryProvider)
-                                      .setActiveHousehold(
-                                        userId: currentUser.uid,
-                                        householdId: h.id,
-                                      ),
-                              child: const Text('Seç'),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          if (isSelected && canManage)
+                            IconButton(
+                              tooltip: 'Onay Eşiğini Düzenle',
+                              onPressed: () =>
+                                  _showThresholdDialog(context, ref, h),
+                              icon: const Icon(Icons.tune_rounded),
                             ),
+                          isSelected
+                              ? const Icon(Icons.check_circle_rounded)
+                              : TextButton(
+                                  onPressed: currentUser == null
+                                      ? null
+                                      : () => ref
+                                          .read(householdRepositoryProvider)
+                                          .setActiveHousehold(
+                                            userId: currentUser.uid,
+                                            householdId: h.id,
+                                          ),
+                                  child: const Text('Seç'),
+                                ),
+                        ],
+                      ),
                     ),
                   );
                 }).toList(growable: false),
@@ -351,7 +483,20 @@ class HouseholdManagementScreen extends ConsumerWidget {
                                   ),
                               ],
                             )
-                          : null,
+                          : (isSelf &&
+                                  m.role != HouseholdRole.owner &&
+                                  currentUser != null)
+                              ? TextButton.icon(
+                                  onPressed: () => _confirmLeaveHousehold(
+                                    context,
+                                    ref,
+                                    m,
+                                    currentUser.uid,
+                                  ),
+                                  icon: const Icon(Icons.exit_to_app_rounded),
+                                  label: const Text('Ayrıl'),
+                                )
+                              : null,
                     ),
                   );
                 }).toList(growable: false),

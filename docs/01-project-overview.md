@@ -34,10 +34,10 @@ Uygulama, tek bir veri modelini hem bireysel kullanım hem de ortak kullanım i�
 ## 4. Teknoloji Yığını
 | Katman | Teknoloji / Araç | Açıklama |
 | :--- | :--- | :--- |
-| **Mobil Arayüz** | Flutter (Material 3) + Dart | Tek kod tabanı, Android öncelikli responsive arayüz |
-| **Durum Yönetimi (State Management)** | `flutter_riverpod` | Compile-time güvenli, test edilebilir, `AsyncValue` destekli reaktif durum yönetimi |
-| **Kimlik Doğrulama** | Firebase Authentication | E-posta/şifre ile kayıt, giriş ve şifre sıfırlama |
-| **Veritabanı** | Cloud Firestore (NoSQL) | Gerçek zamanlı dinleme, çevrimdışı önbellek, atomik `runTransaction` ve `WriteBatch` desteği |
+| **Mobil Arayüz** | Flutter `3.29.1` (Material 3) + Dart `3.7.0` | Tek kod tabanı, Android öncelikli responsive arayüz (`AGP 8.7.0`, `Gradle 8.10.2`, `Kotlin 2.1.0`) |
+| **Durum Yönetimi (State Management)** | `flutter_riverpod: ^3.3.2` | Compile-time güvenli, test edilebilir, `AsyncValue` destekli reaktif durum yönetimi |
+| **Kimlik Doğrulama** | `firebase_auth: ^5.5.1` | E-posta/şifre ile kayıt, giriş ve şifre sıfırlama |
+| **Veritabanı** | `cloud_firestore: ^5.6.5` (`firebase_core: ^3.12.1`) | Gerçek zamanlı dinleme, çevrimdışı önbellek, atomik `runTransaction` ve `WriteBatch` desteği |
 | **Güvenlik** | Firestore Security Rules | Sunucu tarafında rol bazlı ve `household` izolasyonlu erişim kontrolü |
 | **Sürüm Kontrolü** | Git & GitHub | Modüler dallanma / temiz commit geçmişi |
 
@@ -58,4 +58,4 @@ Bu proje **Firebase Spark (ücretsiz) planı** üzerinde çalışacak şekilde t
    - Kullanıcı uygulamayı günlerce hiç açmazsa, o süre zarfındaki tekrarlayan işlemler kullanıcı uygulamayı ilk açtığı anda toplu (catch-up) veya kural ayarına göre işlenir.
    - Gerçek zamanlı arka plan push bildirimi (FCM sunucu tetiklemeli) Spark plan kapsamında garanti edilmez; uygulama içi bildirim merkezi (`notifications` koleksiyonu) esas alınır, istenirse ileride cihaz içi yerel bildirim (`flutter_local_notifications`) ile desteklenebilir.
 4. **Kota Bilinci:**
-   - Spark plan günlük okuma/yazma/silme kotalarına tabidir (ör. günlük 50K okuma, 20K yazma). Bu nedenle listelerde sayfalama (`limit` + `startAfterDocument`), gereksiz `snapshots()` dinleyicilerinden kaçınma ve özet verilerin dengeli sorgulanması zorunludur.
+   - Spark plan günlük okuma/yazma/silme kotalarına tabidir (ör. günlük 50K okuma, 20K yazma). Bu nedenle `transactions` sorgusunda şu an `limit(200)` üst sınırı uygulanmakta, tekrarlayan kurallarda en fazla 12 dönem *catch-up* yapılmakta ve gereksiz `snapshots()` dinleyicilerinden kaçınılmaktadır. (İleride veri hacmi arttıkça `startAfterDocument` ile artımlı sayfalama eklenebilir.)

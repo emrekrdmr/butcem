@@ -1,6 +1,7 @@
 import 'package:butcem/models/models.dart';
 import 'package:butcem/providers/auth_providers.dart';
 import 'package:butcem/providers/finance_providers.dart';
+import 'package:butcem/providers/governance_providers.dart';
 import 'package:butcem/screens/dashboard/dashboard_screen.dart';
 import 'package:butcem/screens/transactions/transaction_form_screen.dart';
 import 'package:flutter/material.dart';
@@ -139,6 +140,42 @@ void main() {
 
       expect(find.text('Yeni İşlem'), findsNothing);
       expect(find.text('İzleyici (viewer)'), findsOneWidget);
+    });
+
+    testWidgets('app_settings.hideBalancesOnHome true iken bakiyeler maskelenir',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeHouseholdIdProvider.overrideWithValue('h_1'),
+            activeMembershipRoleProvider.overrideWithValue(HouseholdRole.owner),
+            canWriteTransactionsProvider.overrideWithValue(true),
+            canManageStructureProvider.overrideWithValue(true),
+            appSettingsProvider.overrideWith(
+              (ref) => Stream<AppSettingsModel?>.value(
+                AppSettingsModel(
+                  userId: 'u_1',
+                  hideBalancesOnHome: true,
+                  updatedAt: now,
+                ),
+              ),
+            ),
+            accountsProvider.overrideWith(
+              (ref) => Stream<List<AccountModel>>.value(sampleAccounts),
+            ),
+            categoriesProvider.overrideWith(
+              (ref) => Stream<List<CategoryModel>>.value(sampleCategories),
+            ),
+            transactionsProvider.overrideWith(
+              (ref) => Stream<List<TransactionModel>>.value(const []),
+            ),
+          ],
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('•••••• ₺'), findsWidgets);
     });
   });
 }

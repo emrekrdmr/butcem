@@ -260,4 +260,85 @@ class HouseholdRepository {
 
     await _firestoreService.commitBatch(batch);
   }
+
+  /// `member` veya `viewer` rolündeki kullanıcının kendi isteğiyle ortak
+  /// çalışma alanından ayrılmasını sağlar.
+  Future<void> leaveHousehold({
+    required HouseholdMemberModel member,
+    required String userId,
+  }) async {
+    if (member.userId != userId) {
+      throw const PermissionException('Yalnızca kendi üyeliğinizden ayrılabilirsiniz.');
+    }
+    if (member.role == HouseholdRole.owner) {
+      throw const ValidationException(
+        'Çalışma alanı sahibi alandan doğrudan ayrılamaz.',
+      );
+    }
+
+    final now = DateTime.now();
+    final memberRef = _firestoreService.doc(
+      FirestoreCollections.householdMembers,
+      member.id,
+    );
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    final batch = _firestoreService.batch()
+      ..delete(memberRef)
+      ..set(
+        auditRef,
+        AuditLogModel(
+          id: auditRef.id,
+          householdId: member.householdId,
+          actorId: userId,
+          action: AuditAction.delete,
+          entityType: FirestoreCollections.householdMembers,
+          entityId: member.id,
+          summary: 'Üye çalışma alanından kendi isteğiyle ayrıldı: $userId',
+          createdAt: now,
+        ).toMap(),
+      );
+
+    await _firestoreService.commitBatch(batch);
+  }
+
+  /// Çalışma alanı harcama onay eşiğini (`approvalThresholdMinor`) günceller.
+  Future<void> updateApprovalThreshold({
+    required HouseholdModel household,
+    required int? thresholdMinor,
+    required String actorId,
+  }) async {
+    final now = DateTime.now();
+    final ref = _firestoreService.doc(
+      FirestoreCollections.households,
+      household.id,
+    );
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    final batch = _firestoreService.batch()
+      ..update(ref, <String, dynamic>{
+        'approvalThresholdMinor': thresholdMinor,
+        'updatedAt': household.copyWith(updatedAt: now).toMap()['updatedAt'],
+      })
+      ..set(
+        auditRef,
+        AuditLogModel(
+          id: auditRef.id,
+          householdId: household.id,
+          actorId: actorId,
+          action: AuditAction.update,
+          entityType: FirestoreCollections.households,
+          entityId: household.id,
+          summary: thresholdMinor == null
+              ? 'Harcama onay eşiği kaldırıldı.'
+              : 'Harcama onay eşiği güncellendi.',
+          metadata: <String, dynamic>{'approvalThresholdMinor': thresholdMinor},
+          createdAt: now,
+        ).toMap(),
+      );
+
+    await _firestoreService.commitBatch(batch);
+  }
 }

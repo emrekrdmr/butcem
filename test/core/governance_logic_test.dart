@@ -1,5 +1,6 @@
 import 'package:butcem/core/utils/reporting_calculator.dart';
 import 'package:butcem/models/models.dart';
+import 'package:butcem/screens/transactions/transaction_form_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -119,6 +120,40 @@ void main() {
       expect(HouseholdRole.fromString('viewer'), HouseholdRole.viewer);
       expect(GlobalUserRole.fromString('admin'), GlobalUserRole.admin);
       expect(GlobalUserRole.fromString('user'), GlobalUserRole.user);
+    });
+
+    test('requiresApprovalForExpense yalnızca member ve eşik aşımında true döner',
+        () {
+      expect(
+        requiresApprovalForExpense(
+          role: HouseholdRole.member,
+          approvalThresholdMinor: 500000,
+          type: TransactionType.expense,
+          amountMinor: 600000,
+          isEditing: false,
+        ),
+        isTrue,
+      );
+      expect(
+        requiresApprovalForExpense(
+          role: HouseholdRole.member,
+          approvalThresholdMinor: 500000,
+          type: TransactionType.expense,
+          amountMinor: 500000,
+          isEditing: false,
+        ),
+        isFalse,
+      );
+      expect(
+        requiresApprovalForExpense(
+          role: HouseholdRole.owner,
+          approvalThresholdMinor: 500000,
+          type: TransactionType.expense,
+          amountMinor: 600000,
+          isEditing: false,
+        ),
+        isFalse,
+      );
     });
   });
 }

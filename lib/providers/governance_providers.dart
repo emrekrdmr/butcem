@@ -80,6 +80,18 @@ final userHouseholdsProvider = FutureProvider<List<HouseholdModel>>((ref) {
   return ref.watch(householdRepositoryProvider).fetchHouseholdsByIds(ids);
 });
 
+/// Aktif çalışma alanının tam `HouseholdModel` nesnesi.
+final activeHouseholdProvider = Provider<HouseholdModel?>((ref) {
+  final activeId = ref.watch(activeHouseholdIdProvider);
+  final households =
+      ref.watch(userHouseholdsProvider).value ?? const <HouseholdModel>[];
+  if (activeId == null) return null;
+  for (final h in households) {
+    if (h.id == activeId) return h;
+  }
+  return null;
+});
+
 /// Aktif çalışma alanının tüm üyeleri.
 final activeHouseholdMembersProvider =
     StreamProvider<List<HouseholdMemberModel>>((ref) {

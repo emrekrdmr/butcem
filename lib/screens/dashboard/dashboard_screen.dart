@@ -36,7 +36,9 @@ class DashboardScreen extends ConsumerWidget {
         actions: <Widget>[
           IconButton(
             tooltip: hideBalances ? 'Bakiyeleri Göster' : 'Bakiyeleri Gizle',
-            onPressed: () => ref.read(hideBalancesProvider.notifier).toggle(),
+            onPressed: () => ref
+                .read(hideBalancesOverrideProvider.notifier)
+                .toggle(hideBalances),
             icon: Icon(
               hideBalances
                   ? Icons.visibility_outlined
