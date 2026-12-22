@@ -1,0 +1,272 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../core/routing/app_router.dart';
+import '../../core/utils/finance_ui_helpers.dart';
+import '../../providers/auth_providers.dart';
+import '../../widgets/empty_state_view.dart';
+import '../../widgets/error_view.dart';
+import '../../widgets/loading_view.dart';
+import 'dashboard/dashboard_screen.dart';
+import 'transactions/transaction_list_screen.dart';
+
+/// Material 3 `NavigationBar` / `NavigationRail` içeren ana uygulama kabuğu.
+class MainShellScreen extends ConsumerStatefulWidget {
+  const MainShellScreen({super.key});
+
+  @override
+  ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
+}
+
+class _MainShellScreenState extends ConsumerState<MainShellScreen> {
+  int _selectedIndex = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final profileAsync = ref.watch(currentUserProfileProvider);
+    final membershipsAsync = ref.watch(userMembershipsProvider);
+
+    if (profileAsync.isLoading || membershipsAsync.isLoading) {
+      return const Scaffold(
+        body: LoadingView(message: 'Çalışma alanı yükleniyor...'),
+      );
+    }
+
+    if (profileAsync.hasError) {
+      return Scaffold(
+        body: ErrorView(
+          message: 'Profil okunamadı: ${profileAsync.error}',
+          onRetry: () => ref.invalidate(currentUserProfileProvider),
+        ),
+      );
+    }
+
+    if (membershipsAsync.hasError) {
+      return Scaffold(
+        body: ErrorView(
+          message: 'Üyelik bilgileri okunamadı: ${membershipsAsync.error}',
+          onRetry: () => ref.invalidate(userMembershipsProvider),
+        ),
+      );
+    }
+
+    if (profileAsync.value == null) {
+      return _MissingSetupRecoveryScaffold(
+        onComplete: () =>
+            ref.read(authControllerProvider.notifier).completeMissingSetup(),
+        onSignOut: () => ref.read(authControllerProvider.notifier).signOut(),
+      );
+    }
+
+    const pages = <Widget>[
+      DashboardScreen(),
+      TransactionListScreen(),
+      _PlanPlaceholderTab(),
+      _MoreTab(),
+    ];
+
+    const destinations = <NavigationDestination>[
+      NavigationDestination(
+        icon: Icon(Icons.dashboard_outlined),
+        selectedIcon: Icon(Icons.dashboard_rounded),
+        label: 'Özet',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.receipt_long_outlined),
+        selectedIcon: Icon(Icons.receipt_long_rounded),
+        label: 'İşlemler',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.savings_outlined),
+        selectedIcon: Icon(Icons.savings_rounded),
+        label: 'Plan',
+      ),
+      NavigationDestination(
+        icon: Icon(Icons.menu_rounded),
+        selectedIcon: Icon(Icons.menu_open_rounded),
+        label: 'Daha Fazla',
+      ),
+    ];
+
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        final isTablet = constraints.maxWidth >= 600;
+        return Scaffold(
+          bottomNavigationBar: isTablet
+              ? null
+              : NavigationBar(
+                  selectedIndex: _selectedIndex,
+                  onDestinationSelected: (index) {
+                    setState(() => _selectedIndex = index);
+                  },
+                  destinations: destinations,
+                ),
+          body: SafeArea(
+            child: Row(
+              children: <Widget>[
+                if (isTablet)
+                  NavigationRail(
+                    selectedIndex: _selectedIndex,
+                    onDestinationSelected: (index) {
+                      setState(() => _selectedIndex = index);
+                    },
+                    labelType: NavigationRailLabelType.all,
+                    destinations: const <NavigationRailDestination>[
+                      NavigationRailDestination(
+                        icon: Icon(Icons.dashboard_outlined),
+                        selectedIcon: Icon(Icons.dashboard_rounded),
+                        label: Text('Özet'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.receipt_long_outlined),
+                        selectedIcon: Icon(Icons.receipt_long_rounded),
+                        label: Text('İşlemler'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.savings_outlined),
+                        selectedIcon: Icon(Icons.savings_rounded),
+                        label: Text('Plan'),
+                      ),
+                      NavigationRailDestination(
+                        icon: Icon(Icons.menu_rounded),
+                        selectedIcon: Icon(Icons.menu_open_rounded),
+                        label: Text('Daha Fazla'),
+                      ),
+                    ],
+                  ),
+                Expanded(child: pages[_selectedIndex]),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _MissingSetupRecoveryScaffold extends ConsumerWidget {
+  const _MissingSetupRecoveryScaffold({
+    required this.onComplete,
+    required this.onSignOut,
+  });
+
+  final VoidCallback onComplete;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isLoading = ref.watch(authControllerProvider).isLoading;
+    return Scaffold(
+      appBar: AppBar(title: const Text('Bütçem — Kurulum Kurtarma')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(Icons.warning_amber_rounded, size: 48),
+                const SizedBox(height: 16),
+                const Text(
+                  'Firestore kullanıcı profili ve çalışma alanı bulunamadı. Kurulumu tamamlamak için aşağıdaki butona dokunun.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: isLoading ? null : onComplete,
+                  child: const Text('Kurulumu Tamamla'),
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: isLoading ? null : onSignOut,
+                  child: const Text('Çıkış Yap'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlanPlaceholderTab extends StatelessWidget {
+  const _PlanPlaceholderTab();
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Planlama')),
+      body: const EmptyStateView(
+        icon: Icons.event_note_outlined,
+        title: 'Planlama Modülü Yakında',
+        description:
+            'Bütçe limitleri, tekrarlayan kurallar, faturalar ve birikim hedefleri bir sonraki adımda (Adım 5) eklenecektir.',
+      ),
+    );
+  }
+}
+
+class _MoreTab extends ConsumerWidget {
+  const _MoreTab();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final authUser = ref.watch(authStateProvider).value;
+    final profile = ref.watch(currentUserProfileProvider).value;
+    final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
+    final activeRole = ref.watch(activeMembershipRoleProvider);
+    final isSigningOut = ref.watch(authControllerProvider).isLoading;
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Daha Fazla')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: <Widget>[
+          Card(
+            child: ListTile(
+              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+              title: Text(profile?.displayName ?? 'Kullanıcı'),
+              subtitle: Text(
+                '${authUser?.email ?? '-'}\n${FinanceUiHelpers.roleLabel(activeRole)}\nAlan: ${activeHouseholdId ?? '-'}',
+              ),
+              isThreeLine: true,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Column(
+              children: <Widget>[
+                ListTile(
+                  leading: const Icon(Icons.account_balance_wallet_outlined),
+                  title: const Text('Hesaplar / Cüzdanlar'),
+                  subtitle: const Text('Nakit, banka ve kart hesaplarını yönet'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push(AppRoutes.accounts),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: const Icon(Icons.category_outlined),
+                  title: const Text('Kategoriler'),
+                  subtitle: const Text('Gelir ve gider kategorilerini yönet'),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => context.push(AppRoutes.categories),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          OutlinedButton.icon(
+            onPressed: isSigningOut
+                ? null
+                : () => ref.read(authControllerProvider.notifier).signOut(),
+            icon: const Icon(Icons.logout_rounded),
+            label: const Text('Çıkış Yap'),
+          ),
+        ],
+      ),
+    );
+  }
+}

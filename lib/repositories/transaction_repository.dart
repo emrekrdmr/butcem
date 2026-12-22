@@ -1,0 +1,301 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
+import '../core/constants/app_constants.dart';
+import '../core/errors/app_exception.dart';
+import '../core/utils/balance_calculator.dart';
+import '../models/firestore_converters.dart';
+import '../models/models.dart';
+import '../services/firestore_service.dart';
+
+/// `transactions` koleksiyonu için gerçek zamanlı sorgu ve `runTransaction`
+/// tabanlı atomik bakiye yönetimi.
+class TransactionRepository {
+  TransactionRepository({required FirestoreService firestoreService})
+      : _firestoreService = firestoreService;
+
+  final FirestoreService _firestoreService;
+
+  /// `firestore.indexes.json` içindeki `transactions` bileşik indeksleriyle
+  /// birebir uyumlu gerçek zamanlı akış.
+  Stream<List<TransactionModel>> watchTransactions(
+    String householdId, {
+    TransactionType? type,
+    String? categoryId,
+    String? accountId,
+    int limit = 200,
+  }) {
+    Query<Map<String, dynamic>> query = _firestoreService
+        .collection(FirestoreCollections.transactions)
+        .where('householdId', isEqualTo: householdId);
+
+    if (type != null) {
+      query = query.where('type', isEqualTo: type.value);
+    } else if (categoryId != null && categoryId.isNotEmpty) {
+      query = query.where('categoryId', isEqualTo: categoryId);
+    } else if (accountId != null && accountId.isNotEmpty) {
+      query = query.where('accountId', isEqualTo: accountId);
+    }
+
+    return query
+        .orderBy('transactionDate', descending: true)
+        .limit(limit)
+        .snapshots()
+        .map((snapshot) {
+      return snapshot.docs
+          .map((doc) => TransactionModel.fromMap(doc.data(), doc.id))
+          .toList(growable: false);
+    });
+  }
+
+  Future<void> createTransaction({
+    required String householdId,
+    required String accountId,
+    String? toAccountId,
+    String? categoryId,
+    required TransactionType type,
+    required int amountMinor,
+    required String title,
+    String? note,
+    required DateTime transactionDate,
+    required String createdBy,
+    String currency = AppConstants.defaultCurrency,
+  }) async {
+    _validateTransactionInput(
+      type: type,
+      accountId: accountId,
+      toAccountId: toAccountId,
+      categoryId: categoryId,
+      amountMinor: amountMinor,
+    );
+
+    final now = DateTime.now();
+    final txRef =
+        _firestoreService.collection(FirestoreCollections.transactions).doc();
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    final tx = TransactionModel(
+      id: txRef.id,
+      householdId: householdId,
+      accountId: accountId,
+      toAccountId: type == TransactionType.transfer ? toAccountId : null,
+      categoryId: type == TransactionType.transfer ? null : categoryId,
+      type: type,
+      amountMinor: amountMinor,
+      currency: currency,
+      title: title.trim(),
+      note: note?.trim().isEmpty ?? true ? null : note!.trim(),
+      transactionDate: transactionDate,
+      approvalStatus: ApprovalStatus.approved,
+      createdBy: createdBy,
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    final deltas = BalanceCalculator.deltasForTransaction(tx);
+
+    await _firestoreService.runTransaction((transaction) async {
+      await _applyBalanceDeltas(
+        transaction: transaction,
+        deltas: deltas,
+        now: now,
+      );
+
+      transaction.set(txRef, tx.toMap());
+      transaction.set(
+        auditRef,
+        AuditLogModel(
+          id: auditRef.id,
+          householdId: householdId,
+          actorId: createdBy,
+          action: AuditAction.create,
+          entityType: FirestoreCollections.transactions,
+          entityId: tx.id,
+          summary: 'Yeni işlem (${tx.type.value}): ${tx.title}',
+          metadata: <String, dynamic>{'amountMinor': tx.amountMinor},
+          createdAt: now,
+        ).toMap(),
+      );
+    });
+  }
+
+  Future<void> updateTransaction({
+    required TransactionModel oldTx,
+    required String accountId,
+    String? toAccountId,
+    String? categoryId,
+    required TransactionType type,
+    required int amountMinor,
+    required String title,
+    String? note,
+    required DateTime transactionDate,
+    required String actorId,
+  }) async {
+    _validateTransactionInput(
+      type: type,
+      accountId: accountId,
+      toAccountId: toAccountId,
+      categoryId: categoryId,
+      amountMinor: amountMinor,
+    );
+
+    final now = DateTime.now();
+    final newTx = oldTx.copyWith(
+      accountId: accountId,
+      toAccountId: type == TransactionType.transfer ? toAccountId : null,
+      categoryId: type == TransactionType.transfer ? null : categoryId,
+      type: type,
+      amountMinor: amountMinor,
+      title: title.trim(),
+      note: note?.trim().isEmpty ?? true ? null : note!.trim(),
+      transactionDate: transactionDate,
+      updatedAt: now,
+    );
+
+    final deltas = BalanceCalculator.deltasForUpdate(
+      oldTx: oldTx,
+      newTx: newTx,
+    );
+
+    final txRef = _firestoreService.doc(
+      FirestoreCollections.transactions,
+      oldTx.id,
+    );
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    await _firestoreService.runTransaction((transaction) async {
+      await _applyBalanceDeltas(
+        transaction: transaction,
+        deltas: deltas,
+        now: now,
+      );
+
+      transaction.update(txRef, <String, dynamic>{
+        'accountId': newTx.accountId,
+        'toAccountId': newTx.toAccountId,
+        'categoryId': newTx.categoryId,
+        'type': newTx.type.value,
+        'amountMinor': newTx.amountMinor,
+        'title': newTx.title,
+        'note': newTx.note,
+        'transactionDate': FirestoreConverters.toTimestamp(newTx.transactionDate),
+        'updatedAt': FirestoreConverters.toTimestamp(now),
+      });
+
+      transaction.set(
+        auditRef,
+        AuditLogModel(
+          id: auditRef.id,
+          householdId: oldTx.householdId,
+          actorId: actorId,
+          action: AuditAction.update,
+          entityType: FirestoreCollections.transactions,
+          entityId: oldTx.id,
+          summary: 'İşlem güncellendi: ${newTx.title}',
+          metadata: <String, dynamic>{
+            'oldAmountMinor': oldTx.amountMinor,
+            'newAmountMinor': newTx.amountMinor,
+          },
+          createdAt: now,
+        ).toMap(),
+      );
+    });
+  }
+
+  Future<void> deleteTransaction({
+    required TransactionModel tx,
+    required String actorId,
+  }) async {
+    final now = DateTime.now();
+    final deltas = BalanceCalculator.reverseDeltasForTransaction(tx);
+    final txRef = _firestoreService.doc(
+      FirestoreCollections.transactions,
+      tx.id,
+    );
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    await _firestoreService.runTransaction((transaction) async {
+      await _applyBalanceDeltas(
+        transaction: transaction,
+        deltas: deltas,
+        now: now,
+      );
+
+      transaction.delete(txRef);
+      transaction.set(
+        auditRef,
+        AuditLogModel(
+          id: auditRef.id,
+          householdId: tx.householdId,
+          actorId: actorId,
+          action: AuditAction.delete,
+          entityType: FirestoreCollections.transactions,
+          entityId: tx.id,
+          summary: 'İşlem silindi: ${tx.title}',
+          metadata: <String, dynamic>{'amountMinor': tx.amountMinor},
+          createdAt: now,
+        ).toMap(),
+      );
+    });
+  }
+
+  Future<void> _applyBalanceDeltas({
+    required Transaction transaction,
+    required Map<String, int> deltas,
+    required DateTime now,
+  }) async {
+    if (deltas.isEmpty) return;
+
+    final snapshots = <String, DocumentSnapshot<Map<String, dynamic>>>{};
+    for (final accountId in deltas.keys) {
+      final ref = _firestoreService.doc(
+        FirestoreCollections.accounts,
+        accountId,
+      );
+      final snap = await transaction.get(ref);
+      if (!snap.exists || snap.data() == null) {
+        throw const NotFoundException('İlgili hesap bulunamadı.');
+      }
+      snapshots[accountId] = snap;
+    }
+
+    for (final entry in deltas.entries) {
+      final snap = snapshots[entry.key]!;
+      final currentBalance =
+          FirestoreConverters.parseInt(snap.data()!['balanceMinor']);
+      final newBalance = currentBalance + entry.value;
+
+      transaction.update(snap.reference, <String, dynamic>{
+        'balanceMinor': newBalance,
+        'updatedAt': FirestoreConverters.toTimestamp(now),
+      });
+    }
+  }
+
+  void _validateTransactionInput({
+    required TransactionType type,
+    required String accountId,
+    required String? toAccountId,
+    required String? categoryId,
+    required int amountMinor,
+  }) {
+    if (amountMinor <= 0) {
+      throw const ValidationException("Tutar 0'dan büyük olmalıdır.");
+    }
+    if (accountId.trim().isEmpty) {
+      throw const ValidationException('Lütfen bir hesap seçin.');
+    }
+    if (type == TransactionType.transfer) {
+      if (toAccountId == null || toAccountId.trim().isEmpty) {
+        throw const ValidationException('Lütfen hedef hesabı seçin.');
+      }
+      if (toAccountId == accountId) {
+        throw const ValidationException('Kaynak ve hedef hesap aynı olamaz.');
+      }
+    } else if (categoryId == null || categoryId.trim().isEmpty) {
+      throw const ValidationException('Lütfen bir kategori seçin.');
+    }
+  }
+}

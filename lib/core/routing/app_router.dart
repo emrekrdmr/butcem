@@ -2,11 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
+import '../../providers/finance_providers.dart';
+import '../../screens/accounts/accounts_screen.dart';
 import '../../screens/auth/forgot_password_screen.dart';
 import '../../screens/auth/login_screen.dart';
 import '../../screens/auth/register_screen.dart';
-import '../../screens/home_shell_placeholder_screen.dart';
+import '../../screens/categories/categories_screen.dart';
+import '../../screens/main_shell_screen.dart';
+import '../../screens/transactions/transaction_detail_screen.dart';
+import '../../screens/transactions/transaction_form_screen.dart';
 import '../../widgets/error_view.dart';
 
 /// Uygulama rota yolları (`docs/02-functional-requirements.md`).
@@ -31,14 +37,16 @@ abstract final class AppRoutes {
   static const String profile = '/profile';
   static const String settings = '/settings';
   static const String auditLogs = '/audit-logs';
+
+  static String transactionDetailPath(String id) => '/transactions/$id';
 }
 
 class _RouterRefreshNotifier extends ChangeNotifier {
   void refresh() => notifyListeners();
 }
 
-/// `authStateProvider` değişikliklerini dinleyerek otomatik yönlendirme yapan
-/// `GoRouter` provider'ı.
+/// `authStateProvider` değişikliklerini dinleyerek otomatik yönlendirme ve rol
+/// koruması yapan `GoRouter` provider'ı.
 final appRouterProvider =
     Provider.family<GoRouter, ({bool isConfigured, String? initError})>(
         (ref, config) {
@@ -47,6 +55,9 @@ final appRouterProvider =
 
   if (config.isConfigured) {
     ref.listen(authStateProvider, (_, __) {
+      refreshNotifier.refresh();
+    });
+    ref.listen(canWriteTransactionsProvider, (_, __) {
       refreshNotifier.refresh();
     });
   }
@@ -80,6 +91,12 @@ final appRouterProvider =
         return AppRoutes.dashboard;
       }
 
+      // Rol koruyucusu: viewer gibi yazma yetkisi olmayan roller form rotasına giremez
+      if (location == AppRoutes.transactionForm &&
+          !ref.read(canWriteTransactionsProvider)) {
+        return AppRoutes.dashboard;
+      }
+
       return null;
     },
     routes: <RouteBase>[
@@ -110,7 +127,41 @@ final appRouterProvider =
       GoRoute(
         path: AppRoutes.dashboard,
         builder: (BuildContext context, GoRouterState state) {
-          return const HomeShellPlaceholderScreen();
+          return const MainShellScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.transactionForm,
+        builder: (BuildContext context, GoRouterState state) {
+          final existing = state.extra is TransactionModel
+              ? state.extra as TransactionModel
+              : null;
+          return TransactionFormScreen(existingTransaction: existing);
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.transactionDetail,
+        builder: (BuildContext context, GoRouterState state) {
+          final id = state.pathParameters['id'] ?? '';
+          final initial = state.extra is TransactionModel
+              ? state.extra as TransactionModel
+              : null;
+          return TransactionDetailScreen(
+            transactionId: id,
+            initialTransaction: initial,
+          );
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.accounts,
+        builder: (BuildContext context, GoRouterState state) {
+          return const AccountsScreen();
+        },
+      ),
+      GoRoute(
+        path: AppRoutes.categories,
+        builder: (BuildContext context, GoRouterState state) {
+          return const CategoriesScreen();
         },
       ),
     ],

@@ -1,0 +1,144 @@
+import 'package:butcem/models/models.dart';
+import 'package:butcem/providers/auth_providers.dart';
+import 'package:butcem/providers/finance_providers.dart';
+import 'package:butcem/screens/dashboard/dashboard_screen.dart';
+import 'package:butcem/screens/transactions/transaction_form_screen.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  final now = DateTime(2026, 12, 22, 10, 0);
+
+  final sampleAccounts = <AccountModel>[
+    AccountModel(
+      id: 'acc_1',
+      householdId: 'h_1',
+      name: 'Nakit Cüzdan',
+      balanceMinor: 50000,
+      createdBy: 'u_1',
+      createdAt: now,
+      updatedAt: now,
+    ),
+    AccountModel(
+      id: 'acc_2',
+      householdId: 'h_1',
+      name: 'Banka Hesabı',
+      balanceMinor: 120000,
+      createdBy: 'u_1',
+      createdAt: now,
+      updatedAt: now,
+    ),
+  ];
+
+  final sampleCategories = <CategoryModel>[
+    CategoryModel(
+      id: 'cat_1',
+      householdId: 'h_1',
+      name: 'Market',
+      type: CategoryType.expense,
+      createdAt: now,
+    ),
+  ];
+
+  group('TransactionFormScreen widget testleri', () {
+    testWidgets('boş başlık ve tutar girildiğinde validasyon mesajları görünür',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            canWriteTransactionsProvider.overrideWithValue(true),
+            accountsProvider.overrideWith(
+              (ref) => Stream<List<AccountModel>>.value(sampleAccounts),
+            ),
+            categoriesProvider.overrideWith(
+              (ref) => Stream<List<CategoryModel>>.value(sampleCategories),
+            ),
+          ],
+          child: const MaterialApp(home: TransactionFormScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final saveBtn = find.widgetWithText(FilledButton, 'Kaydet');
+      await tester.ensureVisible(saveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Başlık en az 2 karakter olmalıdır.'), findsOneWidget);
+      expect(
+        find.text("Lütfen 0'dan büyük geçerli bir tutar girin."),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('transfer türünde kaynak ve hedef hesap aynı olamaz',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            canWriteTransactionsProvider.overrideWithValue(true),
+            accountsProvider.overrideWith(
+              (ref) => Stream<List<AccountModel>>.value(sampleAccounts),
+            ),
+            categoriesProvider.overrideWith(
+              (ref) => Stream<List<CategoryModel>>.value(sampleCategories),
+            ),
+          ],
+          child: const MaterialApp(home: TransactionFormScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Transfer'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Başlık'),
+        'Hesap Aktarımı',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Tutar (₺)'),
+        '100',
+      );
+
+      // Hedef hesap seçilmediği için validasyon hatası göstermeli
+      final saveBtn = find.widgetWithText(FilledButton, 'Kaydet');
+      await tester.ensureVisible(saveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lütfen hedef hesabı seçin.'), findsOneWidget);
+    });
+
+    testWidgets('viewer rolünde form erişimi ve Dashboard FAB gizlenir',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeHouseholdIdProvider.overrideWithValue('h_1'),
+            activeMembershipRoleProvider.overrideWithValue(HouseholdRole.viewer),
+            canWriteTransactionsProvider.overrideWithValue(false),
+            canManageStructureProvider.overrideWithValue(false),
+            accountsProvider.overrideWith(
+              (ref) => Stream<List<AccountModel>>.value(sampleAccounts),
+            ),
+            categoriesProvider.overrideWith(
+              (ref) => Stream<List<CategoryModel>>.value(sampleCategories),
+            ),
+            transactionsProvider.overrideWith(
+              (ref) => Stream<List<TransactionModel>>.value(const []),
+            ),
+          ],
+          child: const MaterialApp(home: DashboardScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Yeni İşlem'), findsNothing);
+      expect(find.text('İzleyici (viewer)'), findsOneWidget);
+    });
+  });
+}
