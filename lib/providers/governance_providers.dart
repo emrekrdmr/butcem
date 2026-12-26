@@ -198,7 +198,7 @@ final auditActionFilterProvider =
   AuditActionFilterNotifier.new,
 );
 
-/// Denetim kayıtları (`audit_logs`) — yalnızca `owner` ve `admin`.
+/// Denetim kayıtları (`audit_logs`) — `admin` tüm alanları, `owner` kendi alanını görür.
 final auditLogsProvider = StreamProvider<List<AuditLogModel>>((ref) {
   final householdId = ref.watch(activeHouseholdIdProvider);
   final profile = ref.watch(currentUserProfileProvider).value;
@@ -206,14 +206,29 @@ final auditLogsProvider = StreamProvider<List<AuditLogModel>>((ref) {
   final isGlobalAdmin = profile?.globalRole == GlobalUserRole.admin;
   final canRead = isGlobalAdmin || role == HouseholdRole.owner;
 
-  if (!canRead || householdId == null || householdId.isEmpty) {
+  if (!canRead) {
+    return Stream<List<AuditLogModel>>.value(const <AuditLogModel>[]);
+  }
+  if (!isGlobalAdmin && (householdId == null || householdId.isEmpty)) {
     return Stream<List<AuditLogModel>>.value(const <AuditLogModel>[]);
   }
 
   final actionFilter = ref.watch(auditActionFilterProvider);
   return ref.watch(roleAdminRepositoryProvider).watchAuditLogs(
-        householdId: householdId,
+        householdId: isGlobalAdmin ? '__all__' : householdId!,
         isGlobalAdmin: isGlobalAdmin,
         actionFilter: actionFilter,
       );
+});
+
+/// Sistem yöneticisi (`admin`) için tüm çalışma alanlarının özet listesi.
+final allHouseholdsSummaryProvider =
+    FutureProvider<List<AdminHouseholdSummary>>((ref) {
+  final isGlobalAdmin = ref.watch(isGlobalAdminProvider);
+  if (!isGlobalAdmin) {
+    return Future<List<AdminHouseholdSummary>>.value(
+      const <AdminHouseholdSummary>[],
+    );
+  }
+  return ref.watch(roleAdminRepositoryProvider).fetchAllHouseholdsSummary();
 });

@@ -76,3 +76,16 @@ Her veri odaklı ekran aşağıdaki 3 ortak durum bileşenini kullanır:
 - Tüm ikon butonlarında `tooltip` veya `Semantics(label: ...)` tanımlanır.
 - Dokunma hedefleri (tap target) en az `48x48 dp` boyutunda tutulur.
 - Renk körlüğü riskine karşı gelir/gider ayrımı yalnızca renkle değil, `+` / `-` işaretleri ve yön ikonlarıyla da desteklenir.
+
+---
+
+## 7. Rol Bazlı Dinamik Menü ve Bütçe Uyarı Metinleri
+- **Rol Bazlı Navigasyon (`MainShellScreen` & `AppRouter`):**
+  - `viewer`: Yalnızca Özet (Dashboard), İşlemler (salt okunur), Bütçeler & Limitler (salt okunur), Birikim Hedefleri (salt okunur) ve Raporlar/Bildirimler/Profil/Ayarlar ekranlarını görür. Harcama Onayları, Faturalar & Kurallar, Üye Yönetimi ve Denetim Kayıtları menüden gizlenir ve doğrudan route erişiminde yetki uyarısıyla Dashboard'a yönlendirilir.
+  - `member`: Faturalar & Kurallar'da fatura ödeme ve Birikim Hedefleri'nde katkı ekleme aksiyonlarını kullanır; yeni kural/fatura/hedef/bütçe oluşturma butonları gizlenir. Harcama Onayları'nda yalnızca kendi gönderdiği talepleri görür; Denetim Kayıtları menüsü gizlidir.
+  - `owner`: Çalışma alanındaki tüm modüllere, `+` aksiyonlarına, onay/ret kararlarına, üye/eşik yönetimine ve kendi alanının Denetim Kayıtlarına erişir.
+  - `admin`: Üst/yan menüde ek olarak **Sistem & Rol Yönetimi** sekmesine erişir.
+- **Dinamik Bütçe Uyarıları (`BudgetsScreen`):**
+  - `0.80 <= ratio < 1.0`: `"Bütçe limitinin %${(ratio * 100).round()} seviyesine ulaşıldı."`
+  - `ratio == 1.0`: `"Bütçe limitine tam olarak ulaşıldı!"`
+  - `ratio > 1.0`: `"Bütçe limiti %${((ratio - 1.0) * 100).round()} (${formattedOverAmount}) aşıldı!"`

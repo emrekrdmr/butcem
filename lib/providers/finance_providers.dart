@@ -228,18 +228,28 @@ final hideBalancesProvider = Provider<bool>((ref) {
   return ref.watch(appSettingsProvider).value?.hideBalancesOnHome ?? false;
 });
 
+/// Kullanıcının global sistem yöneticisi (`admin`) olup olmadığı.
+final isGlobalAdminProvider = Provider<bool>((ref) {
+  final profile = ref.watch(currentUserProfileProvider).value;
+  return profile?.globalRole == GlobalUserRole.admin;
+});
+
+/// Kullanıcının aktif çalışma alanında salt okunur (`viewer`) rolünde olup olmadığı.
+final isViewerProvider = Provider<bool>((ref) {
+  if (ref.watch(isGlobalAdminProvider)) return false;
+  return ref.watch(activeMembershipRoleProvider) == HouseholdRole.viewer;
+});
+
 /// Kullanıcının aktif çalışma alanında işlem oluşturabilme yetkisi (`owner`, `admin`, `member`).
 final canWriteTransactionsProvider = Provider<bool>((ref) {
-  final profile = ref.watch(currentUserProfileProvider).value;
-  if (profile?.globalRole == GlobalUserRole.admin) return true;
+  if (ref.watch(isGlobalAdminProvider)) return true;
   final role = ref.watch(activeMembershipRoleProvider);
   return role == HouseholdRole.owner || role == HouseholdRole.member;
 });
 
 /// Kullanıcının hesap/kategori yönetebilme yetkisi (`owner`, `admin`).
 final canManageStructureProvider = Provider<bool>((ref) {
-  final profile = ref.watch(currentUserProfileProvider).value;
-  if (profile?.globalRole == GlobalUserRole.admin) return true;
+  if (ref.watch(isGlobalAdminProvider)) return true;
   final role = ref.watch(activeMembershipRoleProvider);
   return role == HouseholdRole.owner;
 });

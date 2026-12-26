@@ -155,7 +155,10 @@ class HouseholdManagementScreen extends ConsumerWidget {
                     DropdownButtonFormField<HouseholdRole>(
                       value: role,
                       decoration: const InputDecoration(labelText: 'Rol'),
-                      items: HouseholdRole.values
+                      items: const <HouseholdRole>[
+                        HouseholdRole.member,
+                        HouseholdRole.viewer,
+                      ]
                           .map(
                             (r) => DropdownMenuItem<HouseholdRole>(
                               value: r,
@@ -459,32 +462,44 @@ class HouseholdManagementScreen extends ConsumerWidget {
                           ? Row(
                               mainAxisSize: MainAxisSize.min,
                               children: <Widget>[
-                                DropdownButton<HouseholdRole>(
-                                  value: m.role,
-                                  underline: const SizedBox.shrink(),
-                                  items: HouseholdRole.values
-                                      .map(
-                                        (r) => DropdownMenuItem<HouseholdRole>(
-                                          value: r,
-                                          child: Text(r.value),
-                                        ),
-                                      )
-                                      .toList(growable: false),
-                                  onChanged: (newRole) async {
-                                    if (newRole == null ||
-                                        newRole == m.role ||
-                                        currentUser == null) {
-                                      return;
-                                    }
-                                    await ref
-                                        .read(householdRepositoryProvider)
-                                        .updateMemberRole(
-                                          member: m,
-                                          newRole: newRole,
-                                          actorId: currentUser.uid,
-                                        );
-                                  },
-                                ),
+                                if (m.role == HouseholdRole.owner)
+                                  const Chip(label: Text('Alan Sahibi'))
+                                else
+                                  DropdownButton<HouseholdRole>(
+                                    value: (m.role == HouseholdRole.member ||
+                                            m.role == HouseholdRole.viewer)
+                                        ? m.role
+                                        : null,
+                                    underline: const SizedBox.shrink(),
+                                    items: const <HouseholdRole>[
+                                      HouseholdRole.member,
+                                      HouseholdRole.viewer,
+                                    ]
+                                        .map(
+                                          (r) =>
+                                              DropdownMenuItem<HouseholdRole>(
+                                            value: r,
+                                            child: Text(
+                                              FinanceUiHelpers.roleLabel(r),
+                                            ),
+                                          ),
+                                        )
+                                        .toList(growable: false),
+                                    onChanged: (newRole) async {
+                                      if (newRole == null ||
+                                          newRole == m.role ||
+                                          currentUser == null) {
+                                        return;
+                                      }
+                                      await ref
+                                          .read(householdRepositoryProvider)
+                                          .updateMemberRole(
+                                            member: m,
+                                            newRole: newRole,
+                                            actorId: currentUser.uid,
+                                          );
+                                    },
+                                  ),
                                 if (!isSelf)
                                   IconButton(
                                     tooltip: 'Üyeyi Çıkar',

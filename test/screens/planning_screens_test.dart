@@ -77,7 +77,7 @@ void main() {
       expect(find.text('Market'), findsOneWidget);
       expect(find.text('%115'), findsOneWidget);
       expect(
-        find.text('Limit %100 seviyesine ulaştı veya aşıldı!'),
+        find.text('Bütçe limiti %15 (150,00 ₺) aşıldı!'),
         findsOneWidget,
       );
     });

@@ -9,6 +9,7 @@ import '../../core/utils/money_utils.dart';
 import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
+import '../../providers/governance_providers.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -22,9 +23,14 @@ class DashboardScreen extends ConsumerWidget {
     final accountsAsync = ref.watch(accountsProvider);
     final categoriesAsync = ref.watch(categoriesProvider);
     final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
+    final activeHousehold = ref.watch(activeHouseholdProvider);
+    final households =
+        ref.watch(userHouseholdsProvider).value ?? const <HouseholdModel>[];
+    final currentUser = ref.watch(authStateProvider).value;
     final activeRole = ref.watch(activeMembershipRoleProvider);
     final hideBalances = ref.watch(hideBalancesProvider);
     final canWriteTx = ref.watch(canWriteTransactionsProvider);
+    final isViewer = ref.watch(isViewerProvider);
 
     final categoriesMap = <String, CategoryModel>{
       for (final c in categoriesAsync.value ?? const <CategoryModel>[]) c.id: c,
@@ -164,7 +170,7 @@ class DashboardScreen extends ConsumerWidget {
                         const SizedBox(width: 6),
                         Expanded(
                           child: Text(
-                            'Alan: ${activeHouseholdId ?? '-'}',
+                            'Alan: ${activeHousehold?.name ?? activeHouseholdId ?? '-'}',
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               color: Colors.white.withValues(alpha: 0.85),
@@ -172,6 +178,58 @@ class DashboardScreen extends ConsumerWidget {
                             ),
                           ),
                         ),
+                        if (households.length > 1 && currentUser != null)
+                          PopupMenuButton<String>(
+                            tooltip: 'Çalışma Alanı Değiştir',
+                            onSelected: (selectedId) {
+                              if (selectedId != activeHouseholdId) {
+                                ref
+                                    .read(householdRepositoryProvider)
+                                    .setActiveHousehold(
+                                      userId: currentUser.uid,
+                                      householdId: selectedId,
+                                    );
+                              }
+                            },
+                            itemBuilder: (_) => households
+                                .map(
+                                  (h) => CheckedPopupMenuItem<String>(
+                                    value: h.id,
+                                    checked: h.id == activeHouseholdId,
+                                    child: Text(h.name),
+                                  ),
+                                )
+                                .toList(growable: false),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              child: const Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Text(
+                                    'Alan Değiştir',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  SizedBox(width: 2),
+                                  Icon(
+                                    Icons.expand_more_rounded,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                       ],
                     ),
                   ],
@@ -213,24 +271,26 @@ class DashboardScreen extends ConsumerWidget {
               ),
               const SizedBox(height: 20),
 
-              // Hızlı Aksiyonlar
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: <Widget>[
-                  ActionChip(
-                    avatar: const Icon(Icons.account_balance_wallet_outlined),
-                    label: Text('Hesaplar (${accounts.length})'),
-                    onPressed: () => context.push(AppRoutes.accounts),
-                  ),
-                  ActionChip(
-                    avatar: const Icon(Icons.category_outlined),
-                    label: const Text('Kategoriler'),
-                    onPressed: () => context.push(AppRoutes.categories),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
+              // Hızlı Aksiyonlar (viewer için gizlenir)
+              if (!isViewer) ...<Widget>[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: <Widget>[
+                    ActionChip(
+                      avatar: const Icon(Icons.account_balance_wallet_outlined),
+                      label: Text('Hesaplar (${accounts.length})'),
+                      onPressed: () => context.push(AppRoutes.accounts),
+                    ),
+                    ActionChip(
+                      avatar: const Icon(Icons.category_outlined),
+                      label: const Text('Kategoriler'),
+                      onPressed: () => context.push(AppRoutes.categories),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+              ],
 
               // Hesaplar Özet Şeridi
               if (accounts.isEmpty)

@@ -266,6 +266,7 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final approvalsAsync = ref.watch(expenseApprovalsProvider);
+    final currentUser = ref.watch(authStateProvider).value;
     final canWrite = ref.watch(canWriteTransactionsProvider);
     final canDecide = ref.watch(canManageStructureProvider);
 
@@ -297,10 +298,17 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
             onRetry: () => ref.invalidate(expenseApprovalsProvider),
           ),
           data: (approvals) {
+            // member rolü yalnızca kendi gönderdiği onay taleplerini görür
+            final visibleApprovals = canDecide
+                ? approvals
+                : approvals
+                    .where((a) => a.requestedBy == currentUser?.uid)
+                    .toList(growable: false);
+
             return TabBarView(
               children: <Widget>[
                 _ApprovalListTab(
-                  items: approvals
+                  items: visibleApprovals
                       .where((a) => a.status == ApprovalStatus.pending)
                       .toList(growable: false),
                   emptyTitle: 'Bekleyen Onay Talebi Yok',
@@ -309,14 +317,14 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
                   onReject: (a) => _decide(context, ref, a, approve: false),
                 ),
                 _ApprovalListTab(
-                  items: approvals
+                  items: visibleApprovals
                       .where((a) => a.status == ApprovalStatus.approved)
                       .toList(growable: false),
                   emptyTitle: 'Onaylanan Talep Yok',
                   canDecide: false,
                 ),
                 _ApprovalListTab(
-                  items: approvals
+                  items: visibleApprovals
                       .where((a) => a.status == ApprovalStatus.rejected)
                       .toList(growable: false),
                   emptyTitle: 'Reddedilen Talep Yok',

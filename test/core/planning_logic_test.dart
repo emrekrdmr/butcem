@@ -89,6 +89,49 @@ void main() {
       expect(k1, 'r1_2026-12-01');
       expect(k2, 'r1_2026-12-02');
       expect(k1, isNot(k2));
+      expect(
+        PlanningCalculator.buildRecurringTransactionDocId(
+          ruleId: 'r1',
+          runDate: DateTime(2026, 12, 1),
+        ),
+        'r1_2026-12-01',
+      );
+    });
+
+    test('buildBudgetAlertText %80, %100 ve %100+ uyarı metinlerini doğru üretir',
+        () {
+      expect(
+        PlanningCalculator.buildBudgetAlertText(
+          spentMinor: 7900,
+          limitMinor: 10000,
+          formattedOverAmount: '0,00 ₺',
+        ),
+        isNull,
+      );
+      expect(
+        PlanningCalculator.buildBudgetAlertText(
+          spentMinor: 8500,
+          limitMinor: 10000,
+          formattedOverAmount: '0,00 ₺',
+        ),
+        'Bütçe limitinin %85 seviyesine ulaşıldı.',
+      );
+      expect(
+        PlanningCalculator.buildBudgetAlertText(
+          spentMinor: 10000,
+          limitMinor: 10000,
+          formattedOverAmount: '0,00 ₺',
+        ),
+        'Bütçe limitine tam olarak ulaşıldı!',
+      );
+      expect(
+        PlanningCalculator.buildBudgetAlertText(
+          spentMinor: 12500,
+          limitMinor: 10000,
+          formattedOverAmount: '25,00 ₺',
+        ),
+        'Bütçe limiti %25 (25,00 ₺) aşıldı!',
+      );
     });
 
     test('birikim hedefi tamamlama kontrolünü doğru yapar', () {

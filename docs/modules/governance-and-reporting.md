@@ -6,13 +6,13 @@ Ortak/aile bütçe çalışma alanlarında harcama onay akışını (`expense_ap
 ---
 
 ## 2. Kapsanan Ekranlar (19 Ekranın 13–19'u)
-13. `ExpenseApprovalsScreen` (`/approvals`): Bekleyen, onaylanan ve reddedilen talepler; talep oluşturma ve `owner`/`admin` onay/ret akışı.
+13. `ExpenseApprovalsScreen` (`/approvals`): Bekleyen, onaylanan ve reddedilen talepler; `member` yalnızca kendi gönderdiği talepleri görür, `owner`/`admin` onay/ret kararı verir (`viewer` için gizli ve route korumalı).
 14. `ReportsScreen` (`/reports`): Dönem seçici (`yyyy-MM`), Gelir/Gider bar karşılaştırması, kategori bazlı dağılım ve son 6 ay nakit akışı.
 15. `NotificationsScreen` (`/notifications`): Okunmamış vurgulu bildirim listesi, tümünü okundu yapma ve silme.
-16. `HouseholdManagementScreen` (`/households`): Çalışma alanı seçme/oluşturma, e-posta veya UID ile üye ekleme, rol değiştirme ve üye çıkarma.
+16. `HouseholdManagementScreen` (`/households`): Çalışma alanı seçme/oluşturma, onay eşiği (`approvalThresholdMinor`) düzenleme, e-posta veya UID ile `member`/`viewer` üye ekleme (`owner` atanamaz), rol değiştirme ve üye çıkarma (`viewer` için gizli ve route korumalı).
 17. `ProfileScreen` (`/profile`): Ad soyad düzenleme, rol/e-posta görüntüleme, şifre sıfırlama e-postası ve çıkış.
 18. `SettingsScreen` (`/settings`): `app_settings` üzerinden canlı tema (`system`/`light`/`dark`), bakiye gizleme ve uyarı tercihleri.
-19. `AdminAuditScreen` (`/audit-logs`): `audit_logs` denetim kayıtları (`owner`/`admin`) ve `roles` tanımları (`admin` seed).
+19. `AdminAuditScreen` (`/audit-logs`): `owner` için yalnızca kendi çalışma alanının `audit_logs` kayıtları; `globalRole == 'admin'` için ek olarak **"Sistem & Rol Yönetimi"** sekmesi altında tüm sistem `audit_logs` kayıtları, düzenlenebilir `roles` tanımları ve tüm `households` özet listesi (üye/işlem sayıları).
 
 ---
 
@@ -26,4 +26,6 @@ Ortak/aile bütçe çalışma alanlarında harcama onay akışını (`expense_ap
 
 ## 4. Güvenlik ve `firestore.rules` Uyumu
 - Üye daveti sırasında `owner` rolünün hedef kullanıcıyı e-posta ile bulabilmesi için `firestore.rules` içinde `users` koleksiyonuna `allow list: if isSignedIn() && (isGlobalAdmin() || request.query.limit <= 1);` kuralı eklenmiştir; toplu kullanıcı listelemesi hâlâ kapalıdır.
-- `audit_logs` okuma yalnızca `owner` ve `admin` rollerine açıktır; `app_router.dart` içinde de `/audit-logs` rotası korunur.
+- `household_members` `create` ve `update` kurallarında, yeni çalışma alanı kurucusu (`households.ownerId == request.auth.uid`) dışında `owner` rolü atanması engellenmiştir (`role in ['member', 'viewer']`).
+- `audit_logs` okuma yalnızca `owner` ve `admin` rollerine açıktır; `app_router.dart` içinde `/audit-logs` ve `viewer` için yasaklı rotalar yetki uyarısıyla Dashboard'a yönlendirilir.
+- Davet edilen kullanıcıların `DashboardScreen` ve `_MoreTab` içindeki **Çalışma Alanı Seçici** ile ortak bütçe alanına anında geçiş yapabilmesi sağlanmıştır.

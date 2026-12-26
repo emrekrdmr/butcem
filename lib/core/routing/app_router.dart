@@ -69,6 +69,12 @@ final appRouterProvider =
     ref.listen(canWriteTransactionsProvider, (_, __) {
       refreshNotifier.refresh();
     });
+    ref.listen(canManageStructureProvider, (_, __) {
+      refreshNotifier.refresh();
+    });
+    ref.listen(isViewerProvider, (_, __) {
+      refreshNotifier.refresh();
+    });
   }
 
   return GoRouter(
@@ -100,16 +106,27 @@ final appRouterProvider =
         return AppRoutes.dashboard;
       }
 
-      // Rol koruyucusu: viewer gibi yazma yetkisi olmayan roller form rotasına giremez
+      // Rol koruyucusu: viewer için yasaklı rotalar yetki uyarısıyla Dashboard'a yönlendirilir
+      final isViewer = ref.read(isViewerProvider);
+      if (isViewer &&
+          (location == AppRoutes.transactionForm ||
+              location == AppRoutes.approvals ||
+              location == AppRoutes.households ||
+              location == AppRoutes.auditLogs ||
+              location == AppRoutes.recurringBills)) {
+        return '${AppRoutes.dashboard}?denied=1';
+      }
+
+      // member rolü işlem formuna girebilir ancak denetim kayıtlarına giremez
       if (location == AppRoutes.transactionForm &&
           !ref.read(canWriteTransactionsProvider)) {
-        return AppRoutes.dashboard;
+        return '${AppRoutes.dashboard}?denied=1';
       }
 
       // Denetim kayıtları yalnızca owner veya admin tarafından açılabilir
       if (location == AppRoutes.auditLogs &&
           !ref.read(canManageStructureProvider)) {
-        return AppRoutes.dashboard;
+        return '${AppRoutes.dashboard}?denied=1';
       }
 
       return null;
@@ -142,7 +159,8 @@ final appRouterProvider =
       GoRoute(
         path: AppRoutes.dashboard,
         builder: (BuildContext context, GoRouterState state) {
-          return const MainShellScreen();
+          final denied = state.uri.queryParameters['denied'] == '1';
+          return MainShellScreen(permissionDenied: denied);
         },
       ),
       GoRoute(

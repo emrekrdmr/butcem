@@ -10,12 +10,18 @@ import '../../providers/governance_providers.dart';
 import '../../providers/planning_providers.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
+import 'admin/admin_audit_screen.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'transactions/transaction_list_screen.dart';
 
 /// Material 3 `NavigationBar` / `NavigationRail` içeren ana uygulama kabuğu.
 class MainShellScreen extends ConsumerStatefulWidget {
-  const MainShellScreen({super.key});
+  const MainShellScreen({
+    super.key,
+    this.permissionDenied = false,
+  });
+
+  final bool permissionDenied;
 
   @override
   ConsumerState<MainShellScreen> createState() => _MainShellScreenState();
@@ -24,6 +30,50 @@ class MainShellScreen extends ConsumerStatefulWidget {
 class _MainShellScreenState extends ConsumerState<MainShellScreen> {
   int _selectedIndex = 0;
   String? _syncedHouseholdId;
+  bool _seededRoles = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.permissionDenied) {
+      _showDeniedSnackBar();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant MainShellScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.permissionDenied && !oldWidget.permissionDenied) {
+      _showDeniedSnackBar();
+    }
+  }
+
+  void _showDeniedSnackBar() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Bu ekrana erişim yetkiniz bulunmuyor.'),
+        ),
+      );
+    });
+  }
+
+  void _seedRolesIfAdminAndEmpty(bool isGlobalAdmin) {
+    if (!isGlobalAdmin || _seededRoles) return;
+    final rolesAsync = ref.watch(rolesListProvider);
+    if (rolesAsync.hasValue && (rolesAsync.value?.isEmpty ?? false)) {
+      _seededRoles = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted) return;
+        try {
+          await ref.read(roleAdminRepositoryProvider).seedDefaultRoles();
+        } catch (_) {
+          // Sessiz geç; AdminAuditScreen üzerinden manuel tekrar denenebilir
+        }
+      });
+    }
+  }
 
   void _triggerLazySyncIfNeeded(String? householdId) {
     if (householdId == null ||
@@ -43,7 +93,9 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     final profileAsync = ref.watch(currentUserProfileProvider);
     final membershipsAsync = ref.watch(userMembershipsProvider);
     final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
+    final isGlobalAdmin = ref.watch(isGlobalAdminProvider);
     _triggerLazySyncIfNeeded(activeHouseholdId);
+    _seedRolesIfAdminAndEmpty(isGlobalAdmin);
 
     if (profileAsync.isLoading || membershipsAsync.isLoading) {
       return const Scaffold(
@@ -77,35 +129,73 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
       );
     }
 
-    const pages = <Widget>[
-      DashboardScreen(),
-      TransactionListScreen(),
-      _PlanHubTab(),
-      _MoreTab(),
+    final pages = <Widget>[
+      const DashboardScreen(),
+      const TransactionListScreen(),
+      const _PlanHubTab(),
+      const _MoreTab(),
+      if (isGlobalAdmin) const AdminAuditScreen(),
     ];
 
-    const destinations = <NavigationDestination>[
-      NavigationDestination(
+    final destinations = <NavigationDestination>[
+      const NavigationDestination(
         icon: Icon(Icons.dashboard_outlined),
         selectedIcon: Icon(Icons.dashboard_rounded),
         label: 'Özet',
       ),
-      NavigationDestination(
+      const NavigationDestination(
         icon: Icon(Icons.receipt_long_outlined),
         selectedIcon: Icon(Icons.receipt_long_rounded),
         label: 'İşlemler',
       ),
-      NavigationDestination(
+      const NavigationDestination(
         icon: Icon(Icons.savings_outlined),
         selectedIcon: Icon(Icons.savings_rounded),
         label: 'Plan',
       ),
-      NavigationDestination(
+      const NavigationDestination(
         icon: Icon(Icons.menu_rounded),
         selectedIcon: Icon(Icons.menu_open_rounded),
         label: 'Daha Fazla',
       ),
+      if (isGlobalAdmin)
+        const NavigationDestination(
+          icon: Icon(Icons.admin_panel_settings_outlined),
+          selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+          label: 'Sistem',
+        ),
     ];
+
+    final railDestinations = <NavigationRailDestination>[
+      const NavigationRailDestination(
+        icon: Icon(Icons.dashboard_outlined),
+        selectedIcon: Icon(Icons.dashboard_rounded),
+        label: Text('Özet'),
+      ),
+      const NavigationRailDestination(
+        icon: Icon(Icons.receipt_long_outlined),
+        selectedIcon: Icon(Icons.receipt_long_rounded),
+        label: Text('İşlemler'),
+      ),
+      const NavigationRailDestination(
+        icon: Icon(Icons.savings_outlined),
+        selectedIcon: Icon(Icons.savings_rounded),
+        label: Text('Plan'),
+      ),
+      const NavigationRailDestination(
+        icon: Icon(Icons.menu_rounded),
+        selectedIcon: Icon(Icons.menu_open_rounded),
+        label: Text('Daha Fazla'),
+      ),
+      if (isGlobalAdmin)
+        const NavigationRailDestination(
+          icon: Icon(Icons.admin_panel_settings_outlined),
+          selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+          label: Text('Sistem & Rol'),
+        ),
+    ];
+
+    final safeIndex = _selectedIndex >= pages.length ? 0 : _selectedIndex;
 
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
@@ -114,7 +204,7 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
           bottomNavigationBar: isTablet
               ? null
               : NavigationBar(
-                  selectedIndex: _selectedIndex,
+                  selectedIndex: safeIndex,
                   onDestinationSelected: (index) {
                     setState(() => _selectedIndex = index);
                   },
@@ -125,35 +215,14 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
               children: <Widget>[
                 if (isTablet)
                   NavigationRail(
-                    selectedIndex: _selectedIndex,
+                    selectedIndex: safeIndex,
                     onDestinationSelected: (index) {
                       setState(() => _selectedIndex = index);
                     },
                     labelType: NavigationRailLabelType.all,
-                    destinations: const <NavigationRailDestination>[
-                      NavigationRailDestination(
-                        icon: Icon(Icons.dashboard_outlined),
-                        selectedIcon: Icon(Icons.dashboard_rounded),
-                        label: Text('Özet'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.receipt_long_outlined),
-                        selectedIcon: Icon(Icons.receipt_long_rounded),
-                        label: Text('İşlemler'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.savings_outlined),
-                        selectedIcon: Icon(Icons.savings_rounded),
-                        label: Text('Plan'),
-                      ),
-                      NavigationRailDestination(
-                        icon: Icon(Icons.menu_rounded),
-                        selectedIcon: Icon(Icons.menu_open_rounded),
-                        label: Text('Daha Fazla'),
-                      ),
-                    ],
+                    destinations: railDestinations,
                   ),
-                Expanded(child: pages[_selectedIndex]),
+                Expanded(child: pages[safeIndex]),
               ],
             ),
           ),
@@ -210,11 +279,13 @@ class _MissingSetupRecoveryScaffold extends ConsumerWidget {
   }
 }
 
-class _PlanHubTab extends StatelessWidget {
+class _PlanHubTab extends ConsumerWidget {
   const _PlanHubTab();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isViewer = ref.watch(isViewerProvider);
+
     return Scaffold(
       appBar: AppBar(title: const Text('Planlama')),
       body: ListView(
@@ -233,20 +304,22 @@ class _PlanHubTab extends StatelessWidget {
               onTap: () => context.push(AppRoutes.budgets),
             ),
           ),
-          const SizedBox(height: 10),
-          Card(
-            child: ListTile(
-              leading: const CircleAvatar(
-                child: Icon(Icons.receipt_long_outlined),
+          if (!isViewer) ...<Widget>[
+            const SizedBox(height: 10),
+            Card(
+              child: ListTile(
+                leading: const CircleAvatar(
+                  child: Icon(Icons.receipt_long_outlined),
+                ),
+                title: const Text('Faturalar & Tekrarlayan Kurallar'),
+                subtitle: const Text(
+                  'Yaklaşan faturalar, ödeme işaretleme ve düzenli kurallar',
+                ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push(AppRoutes.recurringBills),
               ),
-              title: const Text('Faturalar & Tekrarlayan Kurallar'),
-              subtitle: const Text(
-                'Yaklaşan faturalar, ödeme işaretleme ve düzenli kurallar',
-              ),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: () => context.push(AppRoutes.recurringBills),
             ),
-          ),
+          ],
           const SizedBox(height: 10),
           Card(
             child: ListTile(
@@ -275,9 +348,13 @@ class _MoreTab extends ConsumerWidget {
     final authUser = ref.watch(authStateProvider).value;
     final profile = ref.watch(currentUserProfileProvider).value;
     final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
+    final activeHousehold = ref.watch(activeHouseholdProvider);
+    final households = ref.watch(userHouseholdsProvider).value ?? const [];
     final activeRole = ref.watch(activeMembershipRoleProvider);
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
     final canManage = ref.watch(canManageStructureProvider);
+    final isViewer = ref.watch(isViewerProvider);
+    final isGlobalAdmin = ref.watch(isGlobalAdminProvider);
     final isSigningOut = ref.watch(authControllerProvider).isLoading;
 
     return Scaffold(
@@ -303,44 +380,81 @@ class _MoreTab extends ConsumerWidget {
                 style: const TextStyle(fontWeight: FontWeight.w700),
               ),
               subtitle: Text(
-                '${authUser?.email ?? '-'}\n${FinanceUiHelpers.roleLabel(activeRole)}\nAlan: ${activeHouseholdId ?? '-'}',
+                '${authUser?.email ?? '-'}\n${FinanceUiHelpers.roleLabel(activeRole)}\nAlan: ${activeHousehold?.name ?? activeHouseholdId ?? '-'}',
               ),
               isThreeLine: true,
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => context.push(AppRoutes.profile),
             ),
           ),
-          const SizedBox(height: 16),
-          Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 6),
-            child: Text(
-              'FİNANS',
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0.8,
+          if (households.length > 1 && authUser != null) ...<Widget>[
+            const SizedBox(height: 10),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                child: DropdownButtonFormField<String>(
+                  value: FinanceUiHelpers.safeDropdownValue(
+                    activeHouseholdId,
+                    households.map((h) => h.id),
                   ),
-            ),
-          ),
-          Card(
-            child: Column(
-              children: <Widget>[
-                ListTile(
-                  leading: const Icon(Icons.account_balance_wallet_outlined),
-                  title: const Text('Hesaplar / Cüzdanlar'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push(AppRoutes.accounts),
+                  decoration: const InputDecoration(
+                    labelText: 'Aktif Bütçe Çalışma Alanı',
+                    border: InputBorder.none,
+                    prefixIcon: Icon(Icons.workspaces_outline),
+                  ),
+                  items: households
+                      .map(
+                        (h) => DropdownMenuItem<String>(
+                          value: h.id,
+                          child: Text(h.name, overflow: TextOverflow.ellipsis),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (val) {
+                    if (val != null && val != activeHouseholdId) {
+                      ref.read(householdRepositoryProvider).setActiveHousehold(
+                            userId: authUser.uid,
+                            householdId: val,
+                          );
+                    }
+                  },
                 ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(Icons.category_outlined),
-                  title: const Text('Kategoriler'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push(AppRoutes.categories),
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
+          if (!isViewer) ...<Widget>[
+            const SizedBox(height: 16),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 6),
+              child: Text(
+                'FİNANS',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
+              ),
+            ),
+            Card(
+              child: Column(
+                children: <Widget>[
+                  ListTile(
+                    leading: const Icon(Icons.account_balance_wallet_outlined),
+                    title: const Text('Hesaplar / Cüzdanlar'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push(AppRoutes.accounts),
+                  ),
+                  const Divider(height: 1),
+                  ListTile(
+                    leading: const Icon(Icons.category_outlined),
+                    title: const Text('Kategoriler'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push(AppRoutes.categories),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 6),
@@ -356,13 +470,15 @@ class _MoreTab extends ConsumerWidget {
           Card(
             child: Column(
               children: <Widget>[
-                ListTile(
-                  leading: const Icon(Icons.fact_check_outlined),
-                  title: const Text('Harcama Onayları'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push(AppRoutes.approvals),
-                ),
-                const Divider(height: 1),
+                if (!isViewer) ...<Widget>[
+                  ListTile(
+                    leading: const Icon(Icons.fact_check_outlined),
+                    title: const Text('Harcama Onayları'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push(AppRoutes.approvals),
+                  ),
+                  const Divider(height: 1),
+                ],
                 ListTile(
                   leading: const Icon(Icons.bar_chart_rounded),
                   title: const Text('Raporlar & İstatistikler'),
@@ -402,13 +518,15 @@ class _MoreTab extends ConsumerWidget {
           Card(
             child: Column(
               children: <Widget>[
-                ListTile(
-                  leading: const Icon(Icons.groups_outlined),
-                  title: const Text('Bütçe Alanı & Üyeler'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push(AppRoutes.households),
-                ),
-                const Divider(height: 1),
+                if (!isViewer) ...<Widget>[
+                  ListTile(
+                    leading: const Icon(Icons.groups_outlined),
+                    title: const Text('Bütçe Alanı & Üyeler'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push(AppRoutes.households),
+                  ),
+                  const Divider(height: 1),
+                ],
                 ListTile(
                   leading: const Icon(Icons.settings_outlined),
                   title: const Text('Ayarlar'),
@@ -419,7 +537,11 @@ class _MoreTab extends ConsumerWidget {
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.admin_panel_settings_outlined),
-                    title: const Text('Denetim Kayıtları & Roller'),
+                    title: Text(
+                      isGlobalAdmin
+                          ? 'Sistem & Rol Yönetimi'
+                          : 'Denetim Kayıtları',
+                    ),
                     trailing: const Icon(Icons.chevron_right_rounded),
                     onTap: () => context.push(AppRoutes.auditLogs),
                   ),

@@ -23,18 +23,18 @@ Bu doküman, **Bütçem** uygulamasının kimlik doğrulama akışını, 4 kulla
 | :--- | :--- | :--- | :--- | :--- |
 | **Dashboard & Reports** | R | R | R | R |
 | **Transactions** | C, R, U, D | C, R, U, D | C, R, U*(Sadece Kendi)* | R |
-| **Accounts / Wallets** | C, R, U, D | C, R, U, D | R *(İşlemde bakiye günceller)* | R |
-| **Categories** | C, R, U, D | C, R, U, D | R | R |
-| **Budgets & Limits** | C, R, U, D | C, R, U, D | R | R |
-| **Recurring Rules** | C, R, U, D | C, R, U, D | R | R |
-| **Bills (Faturalar)** | C, R, U, D | C, R, U, D | R, U *(Ödendi işaretleme)* | R |
-| **Savings Goals** | C, R, U, D | C, R, U, D | R | R |
-| **Goal Contributions** | C, R, U, D | C, R, U, D | C, R | R |
-| **Expense Approvals** | R, U *(Onay/Ret)* | R, U *(Onay/Ret)* | C, R *(Kendi talebi)* | R |
-| **Household & Members/Roles** | C, R, U, D | C, R, U, D *(Kendi alanı)* | R *(Ayrılabilir)* | R *(Ayrılabilir)* |
+| **Accounts / Wallets** | C, R, U, D | C, R, U, D | R *(İşlemde bakiye günceller)* | Menüde Gizli |
+| **Categories** | C, R, U, D | C, R, U, D | R | Menüde Gizli |
+| **Budgets & Limits** | C, R, U, D | C, R, U, D | R | R *(Salt okunur)* |
+| **Recurring Rules** | C, R, U, D | C, R, U, D | R *(Sync güncellemesi)* | Erişim Yok *(Route korumalı)* |
+| **Bills (Faturalar)** | C, R, U, D | C, R, U, D | R, U *(Ödendi işaretleme)* | Erişim Yok *(Route korumalı)* |
+| **Savings Goals** | C, R, U, D | C, R, U, D | R | R *(Salt okunur)* |
+| **Goal Contributions** | C, R, U, D | C, R, U, D | C, R | R *(Salt okunur)* |
+| **Expense Approvals** | R, U *(Onay/Ret)* | R, U *(Onay/Ret)* | C, R *(Sadece kendi talebi)* | Erişim Yok *(Route korumalı)* |
+| **Household & Members/Roles** | C, R, U, D | C, R, U, D *(Kendi alanı, üye eklemede member/viewer)* | R *(Ayrılabilir)* | Erişim Yok *(Route korumalı)* |
 | **Notifications** | R, U *(Kendi)* | R, U *(Kendi)* | R, U *(Kendi)* | R, U *(Kendi)* |
 | **Profile & Settings** | R, U *(Kendi)* | R, U *(Kendi)* | R, U *(Kendi)* | R, U *(Kendi)* |
-| **Audit Logs** | R | R *(Kendi alanı)* | Erişim Yok | Erişim Yok |
+| **Audit Logs & System Roles** | R *(Tüm alanlar)* + `roles` C, U + Tüm `households` özeti | R *(Sadece kendi alanı)* | Erişim Yok *(Route korumalı)* | Erişim Yok *(Route korumalı)* |
 
 ---
 
@@ -86,7 +86,8 @@ function hasRole(householdId, allowedRoles) {
 2. **Alan Bazlı Kısıtlama:** `member` rolü bir `transactions` kaydını güncellerken `createdBy == request.auth.uid` kontrolü yapılır ve `approvalStatus` alanını kendi başına `approved` yapması (eğer onay eşiği üstündeyse) engellenir.
 3. **`audit_logs` Değiştirilemezliği:** `allow update, delete: if false;` kuralı ile denetim kayıtlarının sonradan silinmesi veya değiştirilmesi tamamen kapatılır.
 4. **Kişisel Veri İzolasyonu:** `users/{userId}` ve `app_settings/{userId}` dokümanlarına yalnızca `request.auth.uid == userId` (veya okuma için `isGlobalAdmin()`) erişebilir.
-5. **Veri Tipi ve Değer Doğrulama:** `transactions` yazımında `request.resource.data.amountMinor is int && request.resource.data.amountMinor > 0` ve `canCreateApprovedTransaction(...)` ile onay eşiği kontrolleri `firestore.rules` içinde doğrulanır.
+5. **Veri Tipi ve Değer Doğrulama:** `transactions` oluşturma ve güncellemede `isPositiveInt(request.resource.data.amountMinor)` ve `withinMemberApprovalThreshold(...)` ile onay eşiği kontrolleri `firestore.rules` içinde doğrulanır.
+6. **Tek Kurucu `owner` Kısıtı:** `household_members` `create` ve `update` kurallarında, yeni çalışma alanı kurucusu (`households.ownerId == request.auth.uid`) dışındaki üye eklemelerinde ve rol değişikliklerinde yalnızca `['member', 'viewer']` rollerine izin verilir.
 
 ---
 

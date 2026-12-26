@@ -2,7 +2,19 @@ import '../core/constants/app_constants.dart';
 import '../models/models.dart';
 import '../services/firestore_service.dart';
 
-/// `roles` ve `audit_logs` koleksiyonları için okuma ve admin rol seed işlemleri.
+class AdminHouseholdSummary {
+  const AdminHouseholdSummary({
+    required this.household,
+    required this.memberCount,
+    required this.transactionCount,
+  });
+
+  final HouseholdModel household;
+  final int memberCount;
+  final int transactionCount;
+}
+
+/// `roles`, `households` özeti ve `audit_logs` koleksiyonları için yönetim deposu.
 class RoleAdminRepository {
   RoleAdminRepository({required FirestoreService firestoreService})
       : _firestoreService = firestoreService;
@@ -120,5 +132,47 @@ class RoleAdminRepository {
       );
     }
     await _firestoreService.commitBatch(batch);
+  }
+
+  /// Sistem yöneticisi (`admin`) tarafından bir rolün adını, açıklamasını ve
+  /// izin listesini günceller.
+  Future<void> updateRole(RoleModel role) async {
+    await _firestoreService
+        .doc(FirestoreCollections.roles, role.id)
+        .set(role.toMap());
+  }
+
+  /// Sistem yöneticisi (`admin`) için tüm çalışma alanlarının özetini ve
+  /// üye/işlem sayılarını getirir.
+  Future<List<AdminHouseholdSummary>> fetchAllHouseholdsSummary() async {
+    final householdsSnap = await _firestoreService
+        .collection(FirestoreCollections.households)
+        .orderBy('createdAt', descending: true)
+        .limit(50)
+        .get();
+
+    final summaries = <AdminHouseholdSummary>[];
+    for (final doc in householdsSnap.docs) {
+      final household = HouseholdModel.fromMap(doc.data(), doc.id);
+      final membersCountSnap = await _firestoreService
+          .collection(FirestoreCollections.householdMembers)
+          .where('householdId', isEqualTo: household.id)
+          .count()
+          .get();
+      final txCountSnap = await _firestoreService
+          .collection(FirestoreCollections.transactions)
+          .where('householdId', isEqualTo: household.id)
+          .count()
+          .get();
+
+      summaries.add(
+        AdminHouseholdSummary(
+          household: household,
+          memberCount: membersCountSnap.count ?? 0,
+          transactionCount: txCountSnap.count ?? 0,
+        ),
+      );
+    }
+    return List<AdminHouseholdSummary>.unmodifiable(summaries);
   }
 }

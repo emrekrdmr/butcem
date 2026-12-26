@@ -39,7 +39,7 @@ Sistem ve çalışma alanı rollerinin tanımlarını ve meta verilerini tutar. 
 | `permissions` | `array<string>` | Evet | İzin anahtarları listesi |
 | `priority` | `int` | Evet | Yetki hiyerarşi düzeyi (`100` admin, `80` owner, `50` member, `10` viewer) |
 
-- **CRUD İzinleri:** Oturum açmış tüm kullanıcılar okuyabilir (`read: true`). Yazma yalnızca `admin` (veya ilk kurulum seed).
+- **CRUD İzinleri:** Oturum açmış tüm kullanıcılar okuyabilir (`read: true`). Yazma, varsayılan 4 rolü seed etme ve rol açıklamalarını/izin özetlerini düzenleme yalnızca `globalRole == 'admin'` kullanıcısı tarafından yapılabilir.
 - **Bileşik İndeks:** Gerekli değil.
 
 ---
@@ -77,7 +77,7 @@ Kullanıcılar ile `households` arasındaki çoka-çok (N:M) ilişkiyi ve çalı
 | `invitedBy` | `string?` | Hayır | FK -> `users.uid` |
 | `joinedAt` | `timestamp` | Evet | Katılım zamanı |
 
-- **CRUD İzinleri:** Aynı `householdId` aktif üyeleri okuyabilir; üye ekleme, rol değiştirme ve çıkarma yalnızca o alanın `owner` rolü veya sistem `admin`i tarafından yapılabilir.
+- **CRUD İzinleri:** Aynı `householdId` aktif üyeleri okuyabilir; üye ekleme, rol değiştirme ve çıkarma yalnızca o alanın `owner` rolü veya sistem `admin`i tarafından yapılabilir. Yeni çalışma alanı kurucusu (`households.ownerId == auth.uid`) dışındaki üye eklemelerinde ve rol güncellemelerinde yalnızca `member` veya `viewer` rolleri atanabilir (`owner` rolü atanamaz). `member` ve `viewer` rolleri kendi üyeliklerinden ayrılabilir (`delete`).
 - **Bileşik İndeks:** `userId ASC, status ASC, joinedAt DESC` (Kullanıcının aktif alanlarını listelemek için); `householdId ASC, role ASC`.
 
 ---

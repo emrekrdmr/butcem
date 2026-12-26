@@ -376,6 +376,14 @@ class _BudgetItemCard extends StatelessWidget {
       BudgetAlertLevel.normal => colorScheme.primary,
     };
 
+    final warningText = PlanningCalculator.buildBudgetAlertText(
+      spentMinor: budget.spentMinor,
+      limitMinor: budget.limitMinor,
+      formattedOverAmount: MoneyUtils.formatMinor(
+        (budget.spentMinor - budget.limitMinor).abs(),
+      ),
+    );
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -438,12 +446,10 @@ class _BudgetItemCard extends StatelessWidget {
                 ),
               ],
             ),
-            if (alert != BudgetAlertLevel.normal) ...<Widget>[
+            if (warningText != null) ...<Widget>[
               const SizedBox(height: 6),
               Text(
-                alert == BudgetAlertLevel.exceeded100
-                    ? 'Limit %100 seviyesine ulaştı veya aşıldı!'
-                    : 'Uyarı: Bütçe limitinin %${budget.alertThresholdPercent} sınırı aşıldı.',
+                warningText,
                 style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: progressColor,
                       fontWeight: FontWeight.w600,

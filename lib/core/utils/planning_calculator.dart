@@ -52,6 +52,25 @@ abstract final class PlanningCalculator {
     return BudgetAlertLevel.normal;
   }
 
+  /// Harcama oranına göre dinamik bütçe uyarı metni üretir.
+  static String? buildBudgetAlertText({
+    required int spentMinor,
+    required int limitMinor,
+    required String formattedOverAmount,
+  }) {
+    if (limitMinor <= 0) return null;
+    final ratio = usageRatio(spentMinor: spentMinor, limitMinor: limitMinor);
+    if (ratio < 0.80) return null;
+    if (spentMinor == limitMinor) {
+      return 'Bütçe limitine tam olarak ulaşıldı!';
+    }
+    if (spentMinor > limitMinor) {
+      final overPercent = ((ratio - 1.0) * 100).round();
+      return 'Bütçe limiti %$overPercent ($formattedOverAmount) aşıldı!';
+    }
+    return 'Bütçe limitinin %${(ratio * 100).round()} seviyesine ulaşıldı.';
+  }
+
   /// Tekrarlayan kural için bir sonraki çalışma tarihini hesaplar.
   static DateTime computeNextRunAt(
     DateTime current,
@@ -92,12 +111,12 @@ abstract final class PlanningCalculator {
     return '${ruleId}_${runDate.year}-$month-$day';
   }
 
-  /// Deterministik tekrarlayan işlem doküman ID'si.
+  /// Deterministik tekrarlayan işlem doküman ID'si (`{ruleId}_{yyyy-MM-dd}`).
   static String buildRecurringTransactionDocId({
     required String ruleId,
     required DateTime runDate,
   }) {
-    return 'rec_${buildRecurringIdempotencyKey(ruleId: ruleId, runDate: runDate)}';
+    return buildRecurringIdempotencyKey(ruleId: ruleId, runDate: runDate);
   }
 
   /// Birikim hedefi tamamlandı mı?
