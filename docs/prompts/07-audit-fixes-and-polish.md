@@ -25,5 +25,6 @@
 ---
 
 ## Düzeltme Notu (`transactions` `allow create` `permission-denied` Hatası)
-- **Kök Neden:** Adım 7'de eklenen `canCreateApprovedTransaction(...)` fonksiyonu hem `canWriteMemberContent` sonrasında tekrar `isOwnerOrAdmin` çağırarak tek doküman kuralı değerlendirmesinde Firestore'un **10 `get()/exists()` çağrı sınırını** (11 çağrıya çıkarak) aşıyor, hem de `let householdData = get(...)` satırını `isOwnerOrAdmin` kısa devresinden önce çalıştırıyordu.
-- **Düzeltme:** `firestore.rules` içinde `isOwnerOrAdmin` kısa devresi öne alındı, gereksiz `isOwnerOrAdmin` tekrarı kaldırıldı ve `withinMemberApprovalThreshold(...)` içinde null-safe `.get('approvalThresholdMinor', 0)` kullanıldı.
+- **Kök Neden 1:** Adım 7'de eklenen `canCreateApprovedTransaction(...)` fonksiyonu tek doküman kuralında 10 `get()/exists()` sınırını aşıyordu; `isOwnerOrAdmin` kısa devresi öne alınarak ve `hasHouseholdRole` içinde `household_members` kontrolü `isGlobalAdmin()` önüne çekilerek çözüldü.
+- **Kök Neden 2 (Kesin Bulgu — `resource == null`):** `TransactionRepository.createTransaction()` ve `PlanningSyncService` deterministik ID'li dokümanlarda (`budgets/{budgetId}`, `notifications/{notifId}`, `transactions/{recTxId}`, `household_members/{id}`) henüz var olmayan dokümanlar için `transaction.get(ref)` / `doc().get()` çağırıyordu. `firestore.rules` içindeki `allow read` kuralları `resource == null` kontrolü yapmadan `resource.data.householdId` / `resource.data.userId` okuduğu için `permission-denied` fırlatıyordu.
+- **Düzeltme:** `budgets`, `notifications`, `transactions` ve `household_members` koleksiyonlarında `allow read` kuralı `allow get` (`resource == null` güvenli) ve `allow list` olarak ayrıldı.

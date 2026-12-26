@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/errors/app_exception.dart';
@@ -96,30 +97,42 @@ class TransactionRepository {
     final deltas = BalanceCalculator.deltasForTransaction(tx);
     final budgetDeltas = _budgetDeltasForTx(tx);
 
-    await _firestoreService.runTransaction((transaction) async {
-      await _applyBalanceAndBudgetDeltas(
-        transaction: transaction,
-        accountDeltas: deltas,
-        budgetDeltas: budgetDeltas,
-        now: now,
-      );
+    try {
+      await _firestoreService.runTransaction((transaction) async {
+        await _applyBalanceAndBudgetDeltas(
+          transaction: transaction,
+          accountDeltas: deltas,
+          budgetDeltas: budgetDeltas,
+          now: now,
+        );
 
-      transaction.set(txRef, tx.toMap());
-      transaction.set(
-        auditRef,
-        AuditLogModel(
-          id: auditRef.id,
-          householdId: householdId,
-          actorId: createdBy,
-          action: AuditAction.create,
-          entityType: FirestoreCollections.transactions,
-          entityId: tx.id,
-          summary: 'Yeni işlem (${tx.type.value}): ${tx.title}',
-          metadata: <String, dynamic>{'amountMinor': tx.amountMinor},
-          createdAt: now,
-        ).toMap(),
-      );
-    });
+        transaction.set(txRef, tx.toMap());
+        transaction.set(
+          auditRef,
+          AuditLogModel(
+            id: auditRef.id,
+            householdId: householdId,
+            actorId: createdBy,
+            action: AuditAction.create,
+            entityType: FirestoreCollections.transactions,
+            entityId: tx.id,
+            summary: 'Yeni işlem (${tx.type.value}): ${tx.title}',
+            metadata: <String, dynamic>{'amountMinor': tx.amountMinor},
+            createdAt: now,
+          ).toMap(),
+        );
+      });
+    } on FirebaseException catch (e) {
+      if (kDebugMode) {
+        debugPrint('TX ERROR [${e.code}] ${e.message}');
+      }
+      rethrow;
+    } on AppException catch (e) {
+      if (kDebugMode) {
+        debugPrint('TX ERROR [${e.code}] ${e.message}');
+      }
+      rethrow;
+    }
   }
 
   Future<void> updateTransaction({

@@ -26,10 +26,12 @@ service cloud.firestore {
     }
 
     function hasHouseholdRole(householdId, allowedRoles) {
-      return isGlobalAdmin() || (
-        isHouseholdMember(householdId) &&
+      return (
+        isSignedIn() &&
+        exists(memberDocPath(householdId)) &&
+        get(memberDocPath(householdId)).data.status == 'active' &&
         get(memberDocPath(householdId)).data.role in allowedRoles
-      );
+      ) || isGlobalAdmin();
     }
 
     function isOwnerOrAdmin(householdId) {
@@ -47,10 +49,10 @@ service cloud.firestore {
     }
 
     function canWriteMemberContentAfter(householdId) {
-      return isGlobalAdmin() || (
+      return (
         isHouseholdMemberAfter(householdId) &&
         getAfter(memberDocPath(householdId)).data.role in ['owner', 'admin', 'member']
-      );
+      ) || isGlobalAdmin();
     }
 
     function householdUnchanged() {
@@ -111,7 +113,13 @@ service cloud.firestore {
     // 4. household_members (Doküman ID: {householdId}_{userId})
     // -------------------------------------------------------------------------
     match /household_members/{memberId} {
-      allow read: if isGlobalAdmin() ||
+      allow get: if isSignedIn() && (
+        resource == null ||
+        isGlobalAdmin() ||
+        resource.data.userId == request.auth.uid ||
+        isHouseholdMember(resource.data.householdId)
+      );
+      allow list: if isGlobalAdmin() ||
         (isSignedIn() && resource.data.userId == request.auth.uid) ||
         isHouseholdMember(resource.data.householdId);
 
@@ -163,7 +171,12 @@ service cloud.firestore {
     // 7. transactions
     // -------------------------------------------------------------------------
     match /transactions/{transactionId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow get: if isSignedIn() && (
+        resource == null ||
+        isGlobalAdmin() ||
+        isHouseholdMember(resource.data.householdId)
+      );
+      allow list: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
       allow create: if request.resource.data.createdBy == request.auth.uid &&
         isPositiveInt(request.resource.data.amountMinor) && (
           isOwnerOrAdmin(request.resource.data.householdId) ||
@@ -191,7 +204,12 @@ service cloud.firestore {
     // 8. budgets
     // -------------------------------------------------------------------------
     match /budgets/{budgetId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow get: if isSignedIn() && (
+        resource == null ||
+        isGlobalAdmin() ||
+        isHouseholdMember(resource.data.householdId)
+      );
+      allow list: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
       allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
         isPositiveInt(request.resource.data.limitMinor);
       // Member işlem eklerken sadece spentMinor ve updatedAt alanlarını atomik güncelleyebilir
@@ -276,7 +294,15 @@ service cloud.firestore {
     // 14. notifications
     // -------------------------------------------------------------------------
     match /notifications/{notificationId} {
-      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isGlobalAdmin());
+      allow get: if isSignedIn() && (
+        resource == null ||
+        resource.data.userId == request.auth.uid ||
+        isGlobalAdmin()
+      );
+      allow list: if isSignedIn() && (
+        resource.data.userId == request.auth.uid ||
+        isGlobalAdmin()
+      );
       allow create: if isSignedIn() &&
         request.resource.data.householdId != null &&
         canWriteMemberContent(request.resource.data.householdId);

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../core/errors/app_exception.dart';
 
@@ -28,6 +29,9 @@ class FirestoreService {
     try {
       return await _firestore.runTransaction(transactionHandler);
     } on FirebaseException catch (e) {
+      if (kDebugMode) {
+        debugPrint('TX ERROR [${e.code}] ${e.message}');
+      }
       throw FirebaseErrorMapper.fromCode(e.code);
     }
   }
@@ -36,6 +40,9 @@ class FirestoreService {
     try {
       await writeBatch.commit();
     } on FirebaseException catch (e) {
+      if (kDebugMode) {
+        debugPrint('TX ERROR [${e.code}] ${e.message}');
+      }
       throw FirebaseErrorMapper.fromCode(e.code);
     }
   }
