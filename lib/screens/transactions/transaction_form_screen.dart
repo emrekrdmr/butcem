@@ -29,6 +29,23 @@ bool requiresApprovalForExpense({
   return amountMinor > approvalThresholdMinor;
 }
 
+/// `member` rolünün düzenleme modunda gider tutarını onay eşiği üzerine
+/// çıkarmasını engeller.
+bool exceedsMemberEditThreshold({
+  required HouseholdRole? role,
+  required int? approvalThresholdMinor,
+  required TransactionType type,
+  required int amountMinor,
+  required bool isEditing,
+}) {
+  if (!isEditing || type != TransactionType.expense) return false;
+  if (role != HouseholdRole.member) return false;
+  if (approvalThresholdMinor == null || approvalThresholdMinor <= 0) {
+    return false;
+  }
+  return amountMinor > approvalThresholdMinor;
+}
+
 class TransactionFormScreen extends ConsumerStatefulWidget {
   const TransactionFormScreen({
     super.key,
@@ -123,6 +140,25 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
     try {
       final activeHousehold = ref.read(activeHouseholdProvider);
       final role = ref.read(activeMembershipRoleProvider);
+      if (exceedsMemberEditThreshold(
+        role: role,
+        approvalThresholdMinor: activeHousehold?.approvalThresholdMinor,
+        type: _type,
+        amountMinor: amountMinor,
+        isEditing: _isEditing,
+      )) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                'Düzenleme modunda gider tutarı onay eşiğini (${MoneyUtils.formatMinor(activeHousehold!.approvalThresholdMinor!)}) aşamaz. Lütfen yeni bir Harcama Onay Talebi oluşturun.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+
       final needsApproval = requiresApprovalForExpense(
         role: role,
         approvalThresholdMinor: activeHousehold?.approvalThresholdMinor,

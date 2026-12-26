@@ -1,4 +1,5 @@
 import '../core/constants/app_constants.dart';
+import '../core/errors/app_exception.dart';
 import '../models/models.dart';
 import '../services/firestore_service.dart';
 
@@ -112,6 +113,26 @@ class CategoryRepository {
     required CategoryModel category,
     required String actorId,
   }) async {
+    final linkedTx = await _firestoreService
+        .collection(FirestoreCollections.transactions)
+        .where('householdId', isEqualTo: category.householdId)
+        .where('categoryId', isEqualTo: category.id)
+        .limit(1)
+        .get();
+
+    final linkedBudgets = await _firestoreService
+        .collection(FirestoreCollections.budgets)
+        .where('householdId', isEqualTo: category.householdId)
+        .where('categoryId', isEqualTo: category.id)
+        .limit(1)
+        .get();
+
+    if (linkedTx.docs.isNotEmpty || linkedBudgets.docs.isNotEmpty) {
+      throw const ValidationException(
+        'Bu kategoriye bağlı işlem veya bütçe kayıtları bulunduğu için silinemez. Bunun yerine kategoriyi arşivleyebilirsiniz.',
+      );
+    }
+
     final now = DateTime.now();
     final catRef = _firestoreService.doc(
       FirestoreCollections.categories,

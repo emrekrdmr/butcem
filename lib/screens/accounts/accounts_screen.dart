@@ -8,6 +8,7 @@ import '../../core/utils/validators.dart';
 import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
+import '../../widgets/confirm_delete_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -26,6 +27,7 @@ class AccountsScreen extends ConsumerWidget {
       text: existing == null ? '0' : '',
     );
     var selectedType = existing?.type ?? AccountType.cash;
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -92,62 +94,78 @@ class AccountsScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    if (!(formKey.currentState?.validate() ?? false)) return;
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
 
-                    final householdId = ref.read(activeHouseholdIdProvider);
-                    final user = ref.read(authStateProvider).value;
-                    if (householdId == null || user == null) return;
+                          final householdId = ref.read(activeHouseholdIdProvider);
+                          final user = ref.read(authStateProvider).value;
+                          if (householdId == null || user == null) return;
 
-                    try {
-                      final repo = ref.read(accountRepositoryProvider);
-                      if (existing == null) {
-                        final rawBalance = balanceCtrl.text.trim();
-                        final initialMinor = (rawBalance.isEmpty ||
-                                rawBalance == '0' ||
-                                rawBalance == '0,00')
-                            ? 0
-                            : (MoneyUtils.parseToPositiveMinor(rawBalance) ??
-                                -1);
-                        if (initialMinor < 0) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Geçerli bir açılış bakiyesi girin.'),
-                            ),
-                          );
-                          return;
-                        }
-                        await repo.createAccount(
-                          householdId: householdId,
-                          name: nameCtrl.text,
-                          type: selectedType,
-                          initialBalanceMinor: initialMinor,
-                          createdBy: user.uid,
-                        );
-                      } else {
-                        await repo.updateAccount(
-                          account: existing.copyWith(
-                            name: nameCtrl.text,
-                            type: selectedType,
-                          ),
-                          actorId: user.uid,
-                        );
-                      }
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                          setDialogState(() => isSaving = true);
+                          try {
+                            final repo = ref.read(accountRepositoryProvider);
+                            if (existing == null) {
+                              final rawBalance = balanceCtrl.text.trim();
+                              final initialMinor = (rawBalance.isEmpty ||
+                                      rawBalance == '0' ||
+                                      rawBalance == '0,00')
+                                  ? 0
+                                  : (MoneyUtils.parseToPositiveMinor(
+                                          rawBalance) ??
+                                      -1);
+                              if (initialMinor < 0) {
+                                if (ctx.mounted) {
+                                  setDialogState(() => isSaving = false);
+                                }
+                                if (context.mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(
+                                      content: Text(
+                                        'Geçerli bir açılış bakiyesi girin.',
+                                      ),
+                                    ),
+                                  );
+                                }
+                                return;
+                              }
+                              await repo.createAccount(
+                                householdId: householdId,
+                                name: nameCtrl.text,
+                                type: selectedType,
+                                initialBalanceMinor: initialMinor,
+                                createdBy: user.uid,
+                              );
+                            } else {
+                              await repo.updateAccount(
+                                account: existing.copyWith(
+                                  name: nameCtrl.text,
+                                  type: selectedType,
+                                ),
+                                actorId: user.uid,
+                              );
+                            }
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Kaydet'),
                 ),
               ],
@@ -164,6 +182,16 @@ class AccountsScreen extends ConsumerWidget {
     AccountModel account, {
     required bool archiveOnly,
   }) async {
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: archiveOnly ? 'Hesabı Arşivle' : 'Hesabı Sil',
+      message: archiveOnly
+          ? '"${account.name}" hesabını arşivlemek istediğinize emin misiniz?'
+          : '"${account.name}" hesabını kalıcı olarak silmek istediğinize emin misiniz?',
+      confirmLabel: archiveOnly ? 'Arşivle' : 'Sil',
+    );
+    if (!confirmed || !context.mounted) return;
+
     final user = ref.read(authStateProvider).value;
     if (user == null) return;
     try {

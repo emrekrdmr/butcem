@@ -9,6 +9,7 @@ import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
 import '../../providers/governance_providers.dart';
+import '../../widgets/confirm_delete_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -23,6 +24,7 @@ class HouseholdManagementScreen extends ConsumerWidget {
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
     var type = HouseholdType.shared;
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -70,34 +72,42 @@ class HouseholdManagementScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    if (!(formKey.currentState?.validate() ?? false)) return;
-                    final user = ref.read(authStateProvider).value;
-                    if (user == null) return;
-                    try {
-                      await ref
-                          .read(householdRepositoryProvider)
-                          .createHousehold(
-                            name: nameCtrl.text,
-                            type: type,
-                            ownerId: user.uid,
-                          );
-                      ref.invalidate(userHouseholdsProvider);
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          final user = ref.read(authStateProvider).value;
+                          if (user == null) return;
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref
+                                .read(householdRepositoryProvider)
+                                .createHousehold(
+                                  name: nameCtrl.text,
+                                  type: type,
+                                  ownerId: user.uid,
+                                );
+                            ref.invalidate(userHouseholdsProvider);
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Oluştur'),
                 ),
               ],
@@ -116,6 +126,7 @@ class HouseholdManagementScreen extends ConsumerWidget {
     final formKey = GlobalKey<FormState>();
     final inputCtrl = TextEditingController();
     var role = HouseholdRole.member;
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -161,34 +172,42 @@ class HouseholdManagementScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    if (!(formKey.currentState?.validate() ?? false)) return;
-                    final user = ref.read(authStateProvider).value;
-                    if (user == null) return;
-                    try {
-                      await ref
-                          .read(householdRepositoryProvider)
-                          .addMemberByEmailOrUid(
-                            householdId: householdId,
-                            emailOrUid: inputCtrl.text,
-                            role: role,
-                            invitedBy: user.uid,
-                          );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          final user = ref.read(authStateProvider).value;
+                          if (user == null) return;
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref
+                                .read(householdRepositoryProvider)
+                                .addMemberByEmailOrUid(
+                                  householdId: householdId,
+                                  emailOrUid: inputCtrl.text,
+                                  role: role,
+                                  invitedBy: user.uid,
+                                );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Ekle'),
                 ),
               ],
@@ -471,12 +490,26 @@ class HouseholdManagementScreen extends ConsumerWidget {
                                     tooltip: 'Üyeyi Çıkar',
                                     onPressed: currentUser == null
                                         ? null
-                                        : () => ref
-                                            .read(householdRepositoryProvider)
-                                            .removeMember(
-                                              member: m,
-                                              actorId: currentUser.uid,
-                                            ),
+                                        : () async {
+                                            final confirmed =
+                                                await showDeleteConfirmDialog(
+                                              context,
+                                              title: 'Üyeyi Çıkar',
+                                              message:
+                                                  '${m.userId} kullanıcısını çalışma alanından çıkarmak istediğinize emin misiniz?',
+                                              confirmLabel: 'Çıkar',
+                                            );
+                                            if (!confirmed || !context.mounted) {
+                                              return;
+                                            }
+                                            await ref
+                                                .read(
+                                                    householdRepositoryProvider)
+                                                .removeMember(
+                                                  member: m,
+                                                  actorId: currentUser.uid,
+                                                );
+                                          },
                                     icon: const Icon(
                                       Icons.person_remove_outlined,
                                     ),

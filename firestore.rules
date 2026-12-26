@@ -193,7 +193,13 @@ service cloud.firestore {
           isOwnerOrAdmin(resource.data.householdId) ||
           (hasHouseholdRole(resource.data.householdId, ['member']) &&
            resource.data.createdBy == request.auth.uid &&
-           request.resource.data.approvalStatus == resource.data.approvalStatus)
+           request.resource.data.approvalStatus == resource.data.approvalStatus &&
+           withinMemberApprovalThreshold(
+             resource.data.householdId,
+             request.resource.data.type,
+             request.resource.data.amountMinor,
+             request.resource.data.approvalStatus
+           ))
         );
       allow delete: if isOwnerOrAdmin(resource.data.householdId) ||
         (hasHouseholdRole(resource.data.householdId, ['member']) &&

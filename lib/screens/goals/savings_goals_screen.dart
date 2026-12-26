@@ -10,6 +10,7 @@ import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
 import '../../providers/planning_providers.dart';
+import '../../widgets/confirm_delete_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -30,90 +31,107 @@ class SavingsGoalsScreen extends ConsumerWidget {
           : '',
     );
 
+    var isSaving = false;
+
     await showDialog<void>(
       context: context,
       builder: (ctx) {
-        return AlertDialog(
-          title: Text(
-            existing == null ? 'Yeni Birikim Hedefi' : 'Hedefi Düzenle',
-          ),
-          content: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                TextFormField(
-                  controller: titleCtrl,
-                  validator: (v) => Validators.requiredText(
-                    v,
-                    minLength: 2,
-                    fieldName: 'Hedef Adı',
-                  ),
-                  decoration: const InputDecoration(labelText: 'Hedef Adı'),
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: Text(
+                existing == null ? 'Yeni Birikim Hedefi' : 'Hedefi Düzenle',
+              ),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    TextFormField(
+                      controller: titleCtrl,
+                      validator: (v) => Validators.requiredText(
+                        v,
+                        minLength: 2,
+                        fieldName: 'Hedef Adı',
+                      ),
+                      decoration: const InputDecoration(labelText: 'Hedef Adı'),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: targetCtrl,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      validator: Validators.positiveAmount,
+                      decoration: const InputDecoration(
+                        labelText: 'Hedef Tutar (₺)',
+                        hintText: 'Örn. 25000,00',
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: targetCtrl,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  validator: Validators.positiveAmount,
-                  decoration: const InputDecoration(
-                    labelText: 'Hedef Tutar (₺)',
-                    hintText: 'Örn. 25000,00',
-                  ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Vazgeç'),
+                ),
+                FilledButton(
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          final targetMinor =
+                              MoneyUtils.parseToPositiveMinor(targetCtrl.text);
+                          final householdId =
+                              ref.read(activeHouseholdIdProvider);
+                          final user = ref.read(authStateProvider).value;
+                          if (targetMinor == null ||
+                              householdId == null ||
+                              user == null) {
+                            return;
+                          }
+
+                          setDialogState(() => isSaving = true);
+                          try {
+                            final repo =
+                                ref.read(savingsGoalRepositoryProvider);
+                            if (existing == null) {
+                              await repo.createGoal(
+                                householdId: householdId,
+                                title: titleCtrl.text,
+                                targetAmountMinor: targetMinor,
+                                createdBy: user.uid,
+                              );
+                            } else {
+                              await repo.updateGoal(
+                                goal: existing.copyWith(
+                                  title: titleCtrl.text,
+                                  targetAmountMinor: targetMinor,
+                                ),
+                                actorId: user.uid,
+                              );
+                            }
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
+                  child: const Text('Kaydet'),
                 ),
               ],
-            ),
-          ),
-          actions: <Widget>[
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(),
-              child: const Text('Vazgeç'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (!(formKey.currentState?.validate() ?? false)) return;
-                final targetMinor =
-                    MoneyUtils.parseToPositiveMinor(targetCtrl.text);
-                final householdId = ref.read(activeHouseholdIdProvider);
-                final user = ref.read(authStateProvider).value;
-                if (targetMinor == null ||
-                    householdId == null ||
-                    user == null) {
-                  return;
-                }
-
-                try {
-                  final repo = ref.read(savingsGoalRepositoryProvider);
-                  if (existing == null) {
-                    await repo.createGoal(
-                      householdId: householdId,
-                      title: titleCtrl.text,
-                      targetAmountMinor: targetMinor,
-                      createdBy: user.uid,
-                    );
-                  } else {
-                    await repo.updateGoal(
-                      goal: existing.copyWith(
-                        title: titleCtrl.text,
-                        targetAmountMinor: targetMinor,
-                      ),
-                      actorId: user.uid,
-                    );
-                  }
-                  if (ctx.mounted) Navigator.of(ctx).pop();
-                } catch (e) {
-                  if (context.mounted) {
-                    final msg = e is AppException ? e.message : e.toString();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(msg)),
-                    );
-                  }
-                }
-              },
-              child: const Text('Kaydet'),
-            ),
-          ],
+            );
+          },
         );
       },
     );
@@ -141,6 +159,7 @@ class SavingsGoalsScreen extends ConsumerWidget {
     final amountCtrl = TextEditingController();
     final noteCtrl = TextEditingController();
     var selectedAccountId = accounts.first.id;
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -193,38 +212,46 @@ class SavingsGoalsScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    if (!(formKey.currentState?.validate() ?? false)) return;
-                    final amountMinor =
-                        MoneyUtils.parseToPositiveMinor(amountCtrl.text);
-                    final user = ref.read(authStateProvider).value;
-                    if (amountMinor == null || user == null) return;
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          final amountMinor =
+                              MoneyUtils.parseToPositiveMinor(amountCtrl.text);
+                          final user = ref.read(authStateProvider).value;
+                          if (amountMinor == null || user == null) return;
 
-                    try {
-                      await ref
-                          .read(savingsGoalRepositoryProvider)
-                          .addContribution(
-                            goal: goal,
-                            accountId: selectedAccountId,
-                            amountMinor: amountMinor,
-                            note: noteCtrl.text,
-                            contributedBy: user.uid,
-                          );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref
+                                .read(savingsGoalRepositoryProvider)
+                                .addContribution(
+                                  goal: goal,
+                                  accountId: selectedAccountId,
+                                  amountMinor: amountMinor,
+                                  note: noteCtrl.text,
+                                  contributedBy: user.uid,
+                                );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Katkı Ekle'),
                 ),
               ],
@@ -371,6 +398,14 @@ class SavingsGoalsScreen extends ConsumerWidget {
                                     existing: goal,
                                   );
                                 } else if (val == 'delete') {
+                                  final confirmed =
+                                      await showDeleteConfirmDialog(
+                                    context,
+                                    title: 'Hedefi Sil',
+                                    message:
+                                        '"${goal.title}" birikim hedefini ve bağlı katkı geçmişini silmek istediğinize emin misiniz?',
+                                  );
+                                  if (!confirmed || !context.mounted) return;
                                   final user =
                                       ref.read(authStateProvider).value;
                                   if (user == null) return;

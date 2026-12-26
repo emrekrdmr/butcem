@@ -205,7 +205,10 @@ final dashboardSummaryProvider = Provider<AsyncValue<DashboardSummary>>((ref) {
 
 class HideBalancesOverrideNotifier extends Notifier<bool?> {
   @override
-  bool? build() => null;
+  bool? build() {
+    ref.watch(authStateProvider);
+    return null;
+  }
 
   void toggle(bool currentEffectiveValue) {
     state = !currentEffectiveValue;

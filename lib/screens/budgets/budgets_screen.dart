@@ -11,6 +11,7 @@ import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
 import '../../providers/planning_providers.dart';
+import '../../widgets/confirm_delete_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -51,6 +52,7 @@ class BudgetsScreen extends ConsumerWidget {
           ? '${existing.limitMinor ~/ 100},${(existing.limitMinor % 100).toString().padLeft(2, '0')}'
           : '',
     );
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -99,42 +101,52 @@ class BudgetsScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    if (!(formKey.currentState?.validate() ?? false)) return;
-                    final limitMinor =
-                        MoneyUtils.parseToPositiveMinor(limitCtrl.text);
-                    final householdId = ref.read(activeHouseholdIdProvider);
-                    final user = ref.read(authStateProvider).value;
-                    final periodMonth = ref.read(selectedBudgetPeriodProvider);
-                    if (limitMinor == null ||
-                        householdId == null ||
-                        user == null) {
-                      return;
-                    }
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          final limitMinor =
+                              MoneyUtils.parseToPositiveMinor(limitCtrl.text);
+                          final householdId =
+                              ref.read(activeHouseholdIdProvider);
+                          final user = ref.read(authStateProvider).value;
+                          final periodMonth =
+                              ref.read(selectedBudgetPeriodProvider);
+                          if (limitMinor == null ||
+                              householdId == null ||
+                              user == null) {
+                            return;
+                          }
 
-                    try {
-                      await ref.read(budgetRepositoryProvider).saveBudget(
-                            householdId: householdId,
-                            categoryId: selectedCategoryId,
-                            periodMonth: periodMonth,
-                            limitMinor: limitMinor,
-                            actorId: user.uid,
-                          );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref.read(budgetRepositoryProvider).saveBudget(
+                                  householdId: householdId,
+                                  categoryId: selectedCategoryId,
+                                  periodMonth: periodMonth,
+                                  limitMinor: limitMinor,
+                                  actorId: user.uid,
+                                );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Kaydet'),
                 ),
               ],
@@ -296,6 +308,13 @@ class BudgetsScreen extends ConsumerWidget {
                           existing: budget,
                         ),
                         onDelete: () async {
+                          final confirmed = await showDeleteConfirmDialog(
+                            context,
+                            title: 'Bütçe Limitini Sil',
+                            message:
+                                'Bu dönemdeki kategori bütçe limitini silmek istediğinize emin misiniz?',
+                          );
+                          if (!confirmed || !context.mounted) return;
                           final user = ref.read(authStateProvider).value;
                           if (user == null) return;
                           await ref.read(budgetRepositoryProvider).deleteBudget(

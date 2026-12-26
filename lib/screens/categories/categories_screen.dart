@@ -7,6 +7,7 @@ import '../../core/utils/validators.dart';
 import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
+import '../../widgets/confirm_delete_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -224,14 +225,32 @@ class CategoriesScreen extends ConsumerWidget {
                                 existing: category,
                               );
                             } else if (action == 'delete') {
+                              final confirmed = await showDeleteConfirmDialog(
+                                context,
+                                title: 'Kategoriyi Sil',
+                                message:
+                                    '"${category.name}" kategorisini silmek istediğinize emin misiniz?',
+                              );
+                              if (!confirmed || !context.mounted) return;
                               final user = ref.read(authStateProvider).value;
                               if (user == null) return;
-                              await ref
-                                  .read(categoryRepositoryProvider)
-                                  .deleteCategory(
-                                    category: category,
-                                    actorId: user.uid,
+                              try {
+                                await ref
+                                    .read(categoryRepositoryProvider)
+                                    .deleteCategory(
+                                      category: category,
+                                      actorId: user.uid,
+                                    );
+                              } catch (e) {
+                                if (context.mounted) {
+                                  final msg = e is AppException
+                                      ? e.message
+                                      : e.toString();
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(msg)),
                                   );
+                                }
+                              }
                             }
                           },
                           itemBuilder: (_) => const <PopupMenuEntry<String>>[

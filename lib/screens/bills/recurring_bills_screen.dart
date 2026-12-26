@@ -10,6 +10,7 @@ import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
 import '../../providers/planning_providers.dart';
+import '../../widgets/confirm_delete_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -38,6 +39,7 @@ class RecurringBillsScreen extends ConsumerWidget {
     final amountCtrl = TextEditingController();
     var categoryId = categories.first.id;
     var dueDate = DateTime.now().add(const Duration(days: 7));
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -115,42 +117,51 @@ class RecurringBillsScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    if (!(formKey.currentState?.validate() ?? false)) return;
-                    final amountMinor =
-                        MoneyUtils.parseToPositiveMinor(amountCtrl.text);
-                    final householdId = ref.read(activeHouseholdIdProvider);
-                    final user = ref.read(authStateProvider).value;
-                    if (amountMinor == null ||
-                        householdId == null ||
-                        user == null) {
-                      return;
-                    }
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          final amountMinor =
+                              MoneyUtils.parseToPositiveMinor(amountCtrl.text);
+                          final householdId =
+                              ref.read(activeHouseholdIdProvider);
+                          final user = ref.read(authStateProvider).value;
+                          if (amountMinor == null ||
+                              householdId == null ||
+                              user == null) {
+                            return;
+                          }
 
-                    try {
-                      await ref.read(billRepositoryProvider).createBill(
-                            householdId: householdId,
-                            categoryId: categoryId,
-                            title: titleCtrl.text,
-                            amountMinor: amountMinor,
-                            dueDate: dueDate,
-                            createdBy: user.uid,
-                          );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref.read(billRepositoryProvider).createBill(
+                                  householdId: householdId,
+                                  categoryId: categoryId,
+                                  title: titleCtrl.text,
+                                  amountMinor: amountMinor,
+                                  dueDate: dueDate,
+                                  createdBy: user.uid,
+                                );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Kaydet'),
                 ),
               ],
@@ -180,6 +191,7 @@ class RecurringBillsScreen extends ConsumerWidget {
     }
 
     var selectedAccountId = accounts.first.id;
+    var isSaving = false;
     await showDialog<void>(
       context: context,
       builder: (ctx) {
@@ -216,39 +228,47 @@ class RecurringBillsScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    final user = ref.read(authStateProvider).value;
-                    if (user == null) return;
-                    try {
-                      await ref.read(billRepositoryProvider).markBillAsPaid(
-                            bill: bill,
-                            accountId: selectedAccountId,
-                            actorId: user.uid,
-                          );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                      if (context.mounted) {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Fatura ödendi ve gider işlemi oluşturuldu.',
-                            ),
-                          ),
-                        );
-                      }
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          final user = ref.read(authStateProvider).value;
+                          if (user == null) return;
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref
+                                .read(billRepositoryProvider)
+                                .markBillAsPaid(
+                                  bill: bill,
+                                  accountId: selectedAccountId,
+                                  actorId: user.uid,
+                                );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'Fatura ödendi ve gider işlemi oluşturuldu.',
+                                  ),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Ödendi İşaretle'),
                 ),
               ],
@@ -285,6 +305,7 @@ class RecurringBillsScreen extends ConsumerWidget {
     var accountId = accounts.first.id;
     var categoryId = categories.first.id;
     var nextRunAt = DateTime.now();
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -435,48 +456,57 @@ class RecurringBillsScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    if (!(formKey.currentState?.validate() ?? false) ||
-                        filteredCats.isEmpty) {
-                      return;
-                    }
-                    final amountMinor =
-                        MoneyUtils.parseToPositiveMinor(amountCtrl.text);
-                    final householdId = ref.read(activeHouseholdIdProvider);
-                    final user = ref.read(authStateProvider).value;
-                    if (amountMinor == null ||
-                        householdId == null ||
-                        user == null) {
-                      return;
-                    }
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false) ||
+                              filteredCats.isEmpty) {
+                            return;
+                          }
+                          final amountMinor =
+                              MoneyUtils.parseToPositiveMinor(amountCtrl.text);
+                          final householdId =
+                              ref.read(activeHouseholdIdProvider);
+                          final user = ref.read(authStateProvider).value;
+                          if (amountMinor == null ||
+                              householdId == null ||
+                              user == null) {
+                            return;
+                          }
 
-                    try {
-                      await ref.read(recurringRuleRepositoryProvider).createRule(
-                            householdId: householdId,
-                            accountId: accountId,
-                            categoryId: categoryId,
-                            type: type,
-                            title: titleCtrl.text,
-                            amountMinor: amountMinor,
-                            frequency: frequency,
-                            nextRunAt: nextRunAt,
-                            createdBy: user.uid,
-                          );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref
+                                .read(recurringRuleRepositoryProvider)
+                                .createRule(
+                                  householdId: householdId,
+                                  accountId: accountId,
+                                  categoryId: categoryId,
+                                  type: type,
+                                  title: titleCtrl.text,
+                                  amountMinor: amountMinor,
+                                  frequency: frequency,
+                                  nextRunAt: nextRunAt,
+                                  createdBy: user.uid,
+                                );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Kaydet'),
                 ),
               ],
@@ -621,6 +651,14 @@ class RecurringBillsScreen extends ConsumerWidget {
                                 IconButton(
                                   tooltip: 'Sil',
                                   onPressed: () async {
+                                    final confirmed =
+                                        await showDeleteConfirmDialog(
+                                      context,
+                                      title: 'Faturayı Sil',
+                                      message:
+                                          '"${bill.title}" faturasını silmek istediğinize emin misiniz?',
+                                    );
+                                    if (!confirmed || !context.mounted) return;
                                     final user =
                                         ref.read(authStateProvider).value;
                                     if (user == null) return;
@@ -720,6 +758,14 @@ class RecurringBillsScreen extends ConsumerWidget {
                                 IconButton(
                                   tooltip: 'Sil',
                                   onPressed: () async {
+                                    final confirmed =
+                                        await showDeleteConfirmDialog(
+                                      context,
+                                      title: 'Kuralı Sil',
+                                      message:
+                                          '"${rule.title}" tekrarlayan kuralını silmek istediğinize emin misiniz?',
+                                    );
+                                    if (!confirmed || !context.mounted) return;
                                     final user =
                                         ref.read(authStateProvider).value;
                                     if (user == null) return;

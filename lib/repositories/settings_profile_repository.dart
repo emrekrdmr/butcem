@@ -1,3 +1,5 @@
+import 'package:firebase_auth/firebase_auth.dart';
+
 import '../core/constants/app_constants.dart';
 import '../models/firestore_converters.dart';
 import '../models/models.dart';
@@ -5,10 +7,14 @@ import '../services/firestore_service.dart';
 
 /// `users/{uid}` profil güncellemesi ve `app_settings/{uid}` tercih yönetimi.
 class SettingsProfileRepository {
-  SettingsProfileRepository({required FirestoreService firestoreService})
-      : _firestoreService = firestoreService;
+  SettingsProfileRepository({
+    required FirestoreService firestoreService,
+    FirebaseAuth? firebaseAuth,
+  })  : _firestoreService = firestoreService,
+        _firebaseAuth = firebaseAuth ?? FirebaseAuth.instance;
 
   final FirestoreService _firestoreService;
+  final FirebaseAuth _firebaseAuth;
 
   Stream<AppSettingsModel?> watchSettings(String userId) {
     return _firestoreService
@@ -25,12 +31,14 @@ class SettingsProfileRepository {
     required String userId,
     required String displayName,
   }) async {
+    final trimmed = displayName.trim();
     await _firestoreService
         .doc(FirestoreCollections.users, userId)
         .update(<String, dynamic>{
-      'displayName': displayName.trim(),
+      'displayName': trimmed,
       'updatedAt': FirestoreConverters.toTimestamp(DateTime.now()),
     });
+    await _firebaseAuth.currentUser?.updateDisplayName(trimmed);
   }
 
   Future<void> saveSettings(AppSettingsModel settings) async {

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:butcem/models/models.dart';
 import 'package:butcem/providers/auth_providers.dart';
 import 'package:butcem/providers/finance_providers.dart';
@@ -5,6 +7,8 @@ import 'package:butcem/providers/governance_providers.dart';
 import 'package:butcem/screens/dashboard/dashboard_screen.dart';
 import 'package:butcem/screens/transactions/transaction_form_screen.dart';
 import 'package:butcem/screens/transactions/transaction_list_screen.dart';
+import 'package:butcem/widgets/confirm_delete_dialog.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -206,6 +210,66 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Kriterlere Uygun İşlem Bulunamadı'), findsOneWidget);
+    });
+
+    testWidgets('showDeleteConfirmDialog onay ve iptal durumlarını doğru döndürür',
+        (tester) async {
+      bool? result;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () async {
+                  result = await showDeleteConfirmDialog(
+                    context,
+                    title: 'Kaydı Sil',
+                    message: 'Bu işlem geri alınamaz.',
+                  );
+                },
+                child: const Text('Aç'),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Aç'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kaydı Sil'), findsOneWidget);
+      await tester.tap(find.text('Vazgeç'));
+      await tester.pumpAndSettle();
+      expect(result, isFalse);
+
+      await tester.tap(find.text('Aç'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Sil'));
+      await tester.pumpAndSettle();
+      expect(result, isTrue);
+    });
+
+    test('HideBalancesOverrideNotifier authState değişiminde sıfırlanır',
+        () async {
+      final authController = StreamController<User?>();
+      addTearDown(authController.close);
+
+      final container = ProviderContainer(
+        overrides: [
+          authStateProvider.overrideWith((ref) => authController.stream),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.listen(hideBalancesOverrideProvider, (_, __) {});
+
+      expect(container.read(hideBalancesOverrideProvider), isNull);
+      container.read(hideBalancesOverrideProvider.notifier).toggle(false);
+      expect(container.read(hideBalancesOverrideProvider), isTrue);
+
+      authController.add(null);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      expect(container.read(hideBalancesOverrideProvider), isNull);
     });
   });
 }

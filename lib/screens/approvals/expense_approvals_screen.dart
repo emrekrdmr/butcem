@@ -48,6 +48,7 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
     final noteCtrl = TextEditingController();
     var accountId = accounts.first.id;
     var categoryId = categories.first.id;
+    var isSaving = false;
 
     await showDialog<void>(
       context: context,
@@ -131,46 +132,55 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
               ),
               actions: <Widget>[
                 TextButton(
-                  onPressed: () => Navigator.of(ctx).pop(),
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
                   child: const Text('Vazgeç'),
                 ),
                 FilledButton(
-                  onPressed: () async {
-                    if (!(formKey.currentState?.validate() ?? false)) return;
-                    final amountMinor =
-                        MoneyUtils.parseToPositiveMinor(amountCtrl.text);
-                    final householdId = ref.read(activeHouseholdIdProvider);
-                    final user = ref.read(authStateProvider).value;
-                    if (amountMinor == null ||
-                        householdId == null ||
-                        user == null) {
-                      return;
-                    }
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          final amountMinor =
+                              MoneyUtils.parseToPositiveMinor(amountCtrl.text);
+                          final householdId =
+                              ref.read(activeHouseholdIdProvider);
+                          final user = ref.read(authStateProvider).value;
+                          if (amountMinor == null ||
+                              householdId == null ||
+                              user == null) {
+                            return;
+                          }
 
-                    try {
-                      await ref
-                          .read(expenseApprovalRepositoryProvider)
-                          .createApprovalRequest(
-                            householdId: householdId,
-                            accountId: accountId,
-                            categoryId: categoryId,
-                            amountMinor: amountMinor,
-                            title: titleCtrl.text,
-                            note: noteCtrl.text,
-                            transactionDate: DateTime.now(),
-                            requestedBy: user.uid,
-                          );
-                      if (ctx.mounted) Navigator.of(ctx).pop();
-                    } catch (e) {
-                      if (context.mounted) {
-                        final msg =
-                            e is AppException ? e.message : e.toString();
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(msg)),
-                        );
-                      }
-                    }
-                  },
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref
+                                .read(expenseApprovalRepositoryProvider)
+                                .createApprovalRequest(
+                                  householdId: householdId,
+                                  accountId: accountId,
+                                  categoryId: categoryId,
+                                  amountMinor: amountMinor,
+                                  title: titleCtrl.text,
+                                  note: noteCtrl.text,
+                                  transactionDate: DateTime.now(),
+                                  requestedBy: user.uid,
+                                );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
                   child: const Text('Talep Gönder'),
                 ),
               ],

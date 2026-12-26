@@ -155,5 +155,49 @@ void main() {
         isFalse,
       );
     });
+
+    test('exceedsMemberEditThreshold düzenleme modunda yalnızca member giderini engeller',
+        () {
+      expect(
+        exceedsMemberEditThreshold(
+          role: HouseholdRole.member,
+          approvalThresholdMinor: 500000,
+          type: TransactionType.expense,
+          amountMinor: 600000,
+          isEditing: true,
+        ),
+        isTrue,
+      );
+      expect(
+        exceedsMemberEditThreshold(
+          role: HouseholdRole.member,
+          approvalThresholdMinor: 500000,
+          type: TransactionType.expense,
+          amountMinor: 500000,
+          isEditing: true,
+        ),
+        isFalse,
+      );
+      expect(
+        exceedsMemberEditThreshold(
+          role: HouseholdRole.owner,
+          approvalThresholdMinor: 500000,
+          type: TransactionType.expense,
+          amountMinor: 600000,
+          isEditing: true,
+        ),
+        isFalse,
+      );
+      expect(
+        exceedsMemberEditThreshold(
+          role: HouseholdRole.member,
+          approvalThresholdMinor: 500000,
+          type: TransactionType.income,
+          amountMinor: 600000,
+          isEditing: true,
+        ),
+        isFalse,
+      );
+    });
   });
 }

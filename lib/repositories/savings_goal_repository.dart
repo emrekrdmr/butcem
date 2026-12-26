@@ -142,6 +142,12 @@ class SavingsGoalRepository {
     final auditRef =
         _firestoreService.collection(FirestoreCollections.auditLogs).doc();
 
+    final contributionsSnap = await _firestoreService
+        .collection(FirestoreCollections.goalContributions)
+        .where('householdId', isEqualTo: goal.householdId)
+        .where('goalId', isEqualTo: goal.id)
+        .get();
+
     final batch = _firestoreService.batch()
       ..delete(ref)
       ..set(
@@ -157,6 +163,10 @@ class SavingsGoalRepository {
           createdAt: now,
         ).toMap(),
       );
+
+    for (final doc in contributionsSnap.docs) {
+      batch.delete(doc.reference);
+    }
 
     await _firestoreService.commitBatch(batch);
   }
