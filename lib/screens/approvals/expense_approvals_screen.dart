@@ -21,11 +21,15 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
     BuildContext context,
     WidgetRef ref,
   ) async {
-    final accounts = ref.read(accountsProvider).value ?? const <AccountModel>[];
-    final categories = (ref.read(categoriesProvider).value ??
-            const <CategoryModel>[])
-        .where((c) => c.type == CategoryType.expense)
-        .toList(growable: false);
+    final accounts = FinanceUiHelpers.dedupeById(
+      ref.read(accountsProvider).value ?? const <AccountModel>[],
+      (a) => a.id,
+    );
+    final categories = FinanceUiHelpers.dedupeById(
+      (ref.read(categoriesProvider).value ?? const <CategoryModel>[])
+          .where((c) => c.type == CategoryType.expense),
+      (c) => c.id,
+    );
 
     if (accounts.isEmpty || categories.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(

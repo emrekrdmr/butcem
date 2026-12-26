@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/errors/app_exception.dart';
 import '../../core/theme/app_theme.dart';
+import '../../core/utils/finance_ui_helpers.dart';
 import '../../core/utils/money_utils.dart';
 import '../../core/utils/planning_calculator.dart';
 import '../../core/utils/validators.dart';
@@ -22,10 +23,11 @@ class BudgetsScreen extends ConsumerWidget {
     WidgetRef ref, {
     BudgetModel? existing,
   }) async {
-    final categories = (ref.read(categoriesProvider).value ??
-            const <CategoryModel>[])
-        .where((c) => c.type == CategoryType.expense)
-        .toList(growable: false);
+    final categories = FinanceUiHelpers.dedupeById(
+      (ref.read(categoriesProvider).value ?? const <CategoryModel>[])
+          .where((c) => c.type == CategoryType.expense),
+      (c) => c.id,
+    );
 
     if (categories.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -39,7 +41,11 @@ class BudgetsScreen extends ConsumerWidget {
     }
 
     final formKey = GlobalKey<FormState>();
-    var selectedCategoryId = existing?.categoryId ?? categories.first.id;
+    var selectedCategoryId = FinanceUiHelpers.safeDropdownValue(
+          existing?.categoryId,
+          categories.map((c) => c.id),
+        ) ??
+        categories.first.id;
     final limitCtrl = TextEditingController(
       text: existing != null
           ? '${existing.limitMinor ~/ 100},${(existing.limitMinor % 100).toString().padLeft(2, '0')}'

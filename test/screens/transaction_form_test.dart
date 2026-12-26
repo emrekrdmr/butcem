@@ -4,6 +4,7 @@ import 'package:butcem/providers/finance_providers.dart';
 import 'package:butcem/providers/governance_providers.dart';
 import 'package:butcem/screens/dashboard/dashboard_screen.dart';
 import 'package:butcem/screens/transactions/transaction_form_screen.dart';
+import 'package:butcem/screens/transactions/transaction_list_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -177,5 +178,42 @@ void main() {
 
       expect(find.text('•••••• ₺'), findsWidgets);
     });
+
+    testWidgets(
+        'TransactionListScreen filtrede listede olmayan accountId/categoryId varsa çökmez',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            activeHouseholdIdProvider.overrideWithValue('h_1'),
+            canWriteTransactionsProvider.overrideWithValue(true),
+            transactionFilterProvider.overrideWith(
+              () => _StaleFilterNotifier(),
+            ),
+            accountsProvider.overrideWith(
+              (ref) => Stream<List<AccountModel>>.value(sampleAccounts),
+            ),
+            categoriesProvider.overrideWith(
+              (ref) => Stream<List<CategoryModel>>.value(sampleCategories),
+            ),
+            transactionsProvider.overrideWith(
+              (ref) => Stream<List<TransactionModel>>.value(const []),
+            ),
+          ],
+          child: const MaterialApp(home: TransactionListScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kriterlere Uygun İşlem Bulunamadı'), findsOneWidget);
+    });
   });
+}
+
+class _StaleFilterNotifier extends TransactionFilterNotifier {
+  @override
+  TransactionFilter build() => const TransactionFilter(
+        accountId: 'deleted_or_other_household_acc',
+        categoryId: 'deleted_or_other_household_cat',
+      );
 }

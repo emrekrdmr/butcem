@@ -70,4 +70,32 @@ abstract final class FinanceUiHelpers {
     }
     return fallback;
   }
+
+  /// Liste içindeki öğeleri ID bazında tekilleştirir (DropdownButton çökmesini önler).
+  static List<T> dedupeById<T>(
+    Iterable<T> items,
+    String Function(T) idOf,
+  ) {
+    final seen = <String>{};
+    final result = <T>[];
+    for (final item in items) {
+      if (seen.add(idOf(item))) {
+        result.add(item);
+      }
+    }
+    return result;
+  }
+
+  /// Seçili dropdown değerini yalnızca geçerli ID listesinde varsa döndürür;
+  /// aksi halde güvenli olarak `null` döndürür.
+  static String? safeDropdownValue(
+    String? value,
+    Iterable<String> validIds,
+  ) {
+    if (value == null) return null;
+    for (final id in validIds) {
+      if (id == value) return value;
+    }
+    return null;
+  }
 }

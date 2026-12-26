@@ -104,7 +104,11 @@ class TransactionFilter extends Equatable {
 
 class TransactionFilterNotifier extends Notifier<TransactionFilter> {
   @override
-  TransactionFilter build() => const TransactionFilter();
+  TransactionFilter build() {
+    // Aktif çalışma alanı değiştiğinde eski hesap/kategori filtresini sıfırla.
+    ref.watch(activeHouseholdIdProvider);
+    return const TransactionFilter();
+  }
 
   void setSearchQuery(String query) {
     state = state.copyWith(searchQuery: query);

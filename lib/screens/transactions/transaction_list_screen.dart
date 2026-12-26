@@ -32,10 +32,23 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
   Widget build(BuildContext context) {
     final filter = ref.watch(transactionFilterProvider);
     final transactionsAsync = ref.watch(filteredTransactionsProvider);
-    final accounts = ref.watch(accountsProvider).value ?? const <AccountModel>[];
-    final categories =
+    final rawAccounts =
+        ref.watch(accountsProvider).value ?? const <AccountModel>[];
+    final rawCategories =
         ref.watch(categoriesProvider).value ?? const <CategoryModel>[];
+    final accounts = FinanceUiHelpers.dedupeById(rawAccounts, (a) => a.id);
+    final categories =
+        FinanceUiHelpers.dedupeById(rawCategories, (c) => c.id);
     final canWriteTx = ref.watch(canWriteTransactionsProvider);
+
+    final safeAccountFilter = FinanceUiHelpers.safeDropdownValue(
+      filter.accountId,
+      accounts.map((a) => a.id),
+    );
+    final safeCategoryFilter = FinanceUiHelpers.safeDropdownValue(
+      filter.categoryId,
+      categories.map((c) => c.id),
+    );
 
     final accountsMap = <String, AccountModel>{
       for (final a in accounts) a.id: a,
@@ -113,7 +126,7 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
                   children: <Widget>[
                     Expanded(
                       child: DropdownButtonFormField<String?>(
-                        value: filter.accountId,
+                        value: safeAccountFilter,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Hesap',
@@ -141,7 +154,7 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: DropdownButtonFormField<String?>(
-                        value: filter.categoryId,
+                        value: safeCategoryFilter,
                         isExpanded: true,
                         decoration: const InputDecoration(
                           labelText: 'Kategori',

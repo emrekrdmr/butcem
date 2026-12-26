@@ -19,15 +19,22 @@ class LoadingView extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             Container(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
-                color: colorScheme.primaryContainer.withValues(alpha: 0.45),
+                color: colorScheme.primary.withValues(alpha: 0.14),
                 shape: BoxShape.circle,
+                border: Border.all(
+                  color: colorScheme.primary.withValues(alpha: 0.35),
+                ),
               ),
-              child: const SizedBox(
-                width: 28,
-                height: 28,
-                child: CircularProgressIndicator(strokeWidth: 3),
+              child: SizedBox(
+                width: 34,
+                height: 34,
+                child: CircularProgressIndicator(
+                  strokeWidth: 3.5,
+                  color: colorScheme.primary,
+                  backgroundColor: colorScheme.primary.withValues(alpha: 0.2),
+                ),
               ),
             ),
             if (message != null && message!.trim().isNotEmpty) ...<Widget>[
@@ -36,6 +43,7 @@ class LoadingView extends StatelessWidget {
                 message!,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                       color: colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w500,
                     ),
                 textAlign: TextAlign.center,
               ),

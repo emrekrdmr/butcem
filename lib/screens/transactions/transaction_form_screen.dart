@@ -209,9 +209,13 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final accounts = ref.watch(accountsProvider).value ?? const <AccountModel>[];
-    final categories =
+    final rawAccounts =
+        ref.watch(accountsProvider).value ?? const <AccountModel>[];
+    final rawCategories =
         ref.watch(categoriesProvider).value ?? const <CategoryModel>[];
+    final accounts = FinanceUiHelpers.dedupeById(rawAccounts, (a) => a.id);
+    final categories =
+        FinanceUiHelpers.dedupeById(rawCategories, (c) => c.id);
     final canWrite = ref.watch(canWriteTransactionsProvider);
 
     if (!canWrite) {
@@ -248,18 +252,25 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
       return false;
     }).toList(growable: false);
 
-    final effectiveAccountId =
-        accounts.any((a) => a.id == _accountId) ? _accountId : accounts.first.id;
-    _accountId ??= effectiveAccountId;
+    final effectiveAccountId = FinanceUiHelpers.safeDropdownValue(
+          _accountId,
+          accounts.map((a) => a.id),
+        ) ??
+        accounts.first.id;
+    _accountId = effectiveAccountId;
 
-    final effectiveCategoryId =
-        filteredCategories.any((c) => c.id == _categoryId)
-            ? _categoryId
-            : (filteredCategories.isNotEmpty
-                ? filteredCategories.first.id
-                : null);
+    final safeToAccountId = FinanceUiHelpers.safeDropdownValue(
+      _toAccountId,
+      accounts.map((a) => a.id),
+    );
+
+    final effectiveCategoryId = FinanceUiHelpers.safeDropdownValue(
+          _categoryId,
+          filteredCategories.map((c) => c.id),
+        ) ??
+        (filteredCategories.isNotEmpty ? filteredCategories.first.id : null);
     if (_type != TransactionType.transfer) {
-      _categoryId ??= effectiveCategoryId;
+      _categoryId = effectiveCategoryId;
     }
 
     final activeHousehold = ref.watch(activeHouseholdProvider);
@@ -384,7 +395,7 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
                     if (_type == TransactionType.transfer) ...<Widget>[
                       const SizedBox(height: 16),
                       DropdownButtonFormField<String?>(
-                        value: _toAccountId,
+                        value: safeToAccountId,
                         validator: (val) => Validators.transferTargetAccount(
                           sourceAccountId: effectiveAccountId,
                           targetAccountId: val,

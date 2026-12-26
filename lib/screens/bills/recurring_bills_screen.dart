@@ -18,10 +18,11 @@ class RecurringBillsScreen extends ConsumerWidget {
   const RecurringBillsScreen({super.key});
 
   Future<void> _showBillDialog(BuildContext context, WidgetRef ref) async {
-    final categories = (ref.read(categoriesProvider).value ??
-            const <CategoryModel>[])
-        .where((c) => c.type == CategoryType.expense)
-        .toList(growable: false);
+    final categories = FinanceUiHelpers.dedupeById(
+      (ref.read(categoriesProvider).value ?? const <CategoryModel>[])
+          .where((c) => c.type == CategoryType.expense),
+      (c) => c.id,
+    );
 
     if (categories.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -165,7 +166,10 @@ class RecurringBillsScreen extends ConsumerWidget {
     WidgetRef ref,
     BillModel bill,
   ) async {
-    final accounts = ref.read(accountsProvider).value ?? const <AccountModel>[];
+    final accounts = FinanceUiHelpers.dedupeById(
+      ref.read(accountsProvider).value ?? const <AccountModel>[],
+      (a) => a.id,
+    );
     if (accounts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -256,9 +260,14 @@ class RecurringBillsScreen extends ConsumerWidget {
   }
 
   Future<void> _showRuleDialog(BuildContext context, WidgetRef ref) async {
-    final accounts = ref.read(accountsProvider).value ?? const <AccountModel>[];
-    final categories =
-        ref.read(categoriesProvider).value ?? const <CategoryModel>[];
+    final accounts = FinanceUiHelpers.dedupeById(
+      ref.read(accountsProvider).value ?? const <AccountModel>[],
+      (a) => a.id,
+    );
+    final categories = FinanceUiHelpers.dedupeById(
+      ref.read(categoriesProvider).value ?? const <CategoryModel>[],
+      (c) => c.id,
+    );
     if (accounts.isEmpty || categories.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -490,7 +499,7 @@ class RecurringBillsScreen extends ConsumerWidget {
       length: 2,
       child: Scaffold(
         appBar: AppBar(
-          title: const Text('Faturalar & Tekrarlayanlar'),
+          title: const Text('Faturalar & Kurallar'),
           actions: <Widget>[
             if (canWrite)
               IconButton(

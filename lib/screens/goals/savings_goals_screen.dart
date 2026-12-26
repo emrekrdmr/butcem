@@ -124,7 +124,10 @@ class SavingsGoalsScreen extends ConsumerWidget {
     WidgetRef ref,
     SavingsGoalModel goal,
   ) async {
-    final accounts = ref.read(accountsProvider).value ?? const <AccountModel>[];
+    final accounts = FinanceUiHelpers.dedupeById(
+      ref.read(accountsProvider).value ?? const <AccountModel>[],
+      (a) => a.id,
+    );
     if (accounts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
