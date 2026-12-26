@@ -221,6 +221,10 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
 
                     return Card(
                       child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 6,
+                        ),
                         leading: CircleAvatar(
                           backgroundColor: txColor.withValues(alpha: 0.12),
                           child: Icon(
@@ -236,6 +240,7 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
                           tx.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         subtitle: Text(
                           '$categoryName • $accountName • ${FinanceUiHelpers.formatDate(tx.transactionDate)}',
@@ -244,7 +249,7 @@ class _TransactionListScreenState extends ConsumerState<TransactionListScreen> {
                           '$prefix${MoneyUtils.formatMinor(tx.amountMinor)}',
                           style: TextStyle(
                             color: txColor,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w700,
                             fontFeatures: const <FontFeature>[
                               FontFeature.tabularFigures(),
                             ],

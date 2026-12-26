@@ -395,13 +395,22 @@ class SavingsGoalsScreen extends ConsumerWidget {
                       const SizedBox(height: 8),
                       LinearProgressIndicator(
                         value: ratio.clamp(0.0, 1.0),
-                        minHeight: 8,
-                        borderRadius: BorderRadius.circular(4),
+                        backgroundColor: Theme.of(context)
+                            .colorScheme
+                            .primary
+                            .withValues(alpha: 0.14),
+                        minHeight: 10,
+                        borderRadius: BorderRadius.circular(6),
                       ),
                       const SizedBox(height: 8),
                       Text(
                         '${MoneyUtils.formatMinor(goal.currentAmountMinor)} / ${MoneyUtils.formatMinor(goal.targetAmountMinor)}',
-                        style: Theme.of(context).textTheme.bodyMedium,
+                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: const <FontFeature>[
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
                       ),
                       const SizedBox(height: 12),
                       Wrap(

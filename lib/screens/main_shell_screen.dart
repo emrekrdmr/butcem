@@ -287,8 +287,21 @@ class _MoreTab extends ConsumerWidget {
         children: <Widget>[
           Card(
             child: ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-              title: Text(profile?.displayName ?? 'Kullanıcı'),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 8,
+              ),
+              leading: CircleAvatar(
+                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+                child: Icon(
+                  Icons.person_outline,
+                  color: Theme.of(context).colorScheme.onPrimaryContainer,
+                ),
+              ),
+              title: Text(
+                profile?.displayName ?? 'Kullanıcı',
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
               subtitle: Text(
                 '${authUser?.email ?? '-'}\n${FinanceUiHelpers.roleLabel(activeRole)}\nAlan: ${activeHouseholdId ?? '-'}',
               ),
@@ -297,7 +310,18 @@ class _MoreTab extends ConsumerWidget {
               onTap: () => context.push(AppRoutes.profile),
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 6),
+            child: Text(
+              'FİNANS',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                  ),
+            ),
+          ),
           Card(
             child: Column(
               children: <Widget>[
@@ -314,7 +338,24 @@ class _MoreTab extends ConsumerWidget {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push(AppRoutes.categories),
                 ),
-                const Divider(height: 1),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 6),
+            child: Text(
+              'PLANLAMA & ONAY',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                  ),
+            ),
+          ),
+          Card(
+            child: Column(
+              children: <Widget>[
                 ListTile(
                   leading: const Icon(Icons.fact_check_outlined),
                   title: const Text('Harcama Onayları'),
@@ -346,7 +387,18 @@ class _MoreTab extends ConsumerWidget {
               ],
             ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.only(left: 4, bottom: 6),
+            child: Text(
+              'YÖNETİM & HESAP',
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.8,
+                  ),
+            ),
+          ),
           Card(
             child: Column(
               children: <Widget>[

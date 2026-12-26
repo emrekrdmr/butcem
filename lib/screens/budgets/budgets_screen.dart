@@ -245,7 +245,12 @@ class BudgetsScreen extends ConsumerWidget {
                                   style: Theme.of(context)
                                       .textTheme
                                       .titleLarge
-                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        fontFeatures: const <FontFeature>[
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                 ),
                               ],
                             ),
@@ -258,7 +263,12 @@ class BudgetsScreen extends ConsumerWidget {
                                   style: Theme.of(context)
                                       .textTheme
                                       .titleLarge
-                                      ?.copyWith(fontWeight: FontWeight.bold),
+                                      ?.copyWith(
+                                        fontWeight: FontWeight.w800,
+                                        fontFeatures: const <FontFeature>[
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
                                 ),
                               ],
                             ),
@@ -385,8 +395,9 @@ class _BudgetItemCard extends StatelessWidget {
             LinearProgressIndicator(
               value: ratio.clamp(0.0, 1.0),
               color: progressColor,
-              minHeight: 8,
-              borderRadius: BorderRadius.circular(4),
+              backgroundColor: progressColor.withValues(alpha: 0.14),
+              minHeight: 10,
+              borderRadius: BorderRadius.circular(6),
             ),
             const SizedBox(height: 8),
             Row(

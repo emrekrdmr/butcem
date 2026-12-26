@@ -158,16 +158,30 @@ class _TransactionDetailScreenState
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      Text(
-                        FinanceUiHelpers.transactionTypeLabel(currentTx.type),
-                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                              color: txColor,
-                            ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: txColor.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                        ),
+                        child: Text(
+                          FinanceUiHelpers.transactionTypeLabel(currentTx.type),
+                          style:
+                              Theme.of(context).textTheme.labelMedium?.copyWith(
+                                    color: txColor,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                        ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 10),
                       Text(
                         currentTx.title,
-                        style: Theme.of(context).textTheme.headlineSmall,
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
                       const SizedBox(height: 8),
                       Text(
@@ -177,7 +191,7 @@ class _TransactionDetailScreenState
                             .headlineMedium
                             ?.copyWith(
                               color: txColor,
-                              fontWeight: FontWeight.bold,
+                              fontWeight: FontWeight.w800,
                               fontFeatures: const <FontFeature>[
                                 FontFeature.tabularFigures(),
                               ],

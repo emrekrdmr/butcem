@@ -178,8 +178,12 @@ class ReportsScreen extends ConsumerWidget {
                                   color: FinanceUiHelpers.parseColorHex(
                                     slice.colorHex,
                                   ),
-                                  minHeight: 7,
-                                  borderRadius: BorderRadius.circular(4),
+                                  backgroundColor:
+                                      FinanceUiHelpers.parseColorHex(
+                                    slice.colorHex,
+                                  ).withValues(alpha: 0.14),
+                                  minHeight: 9,
+                                  borderRadius: BorderRadius.circular(6),
                                 ),
                                 const SizedBox(height: 10),
                               ],
@@ -270,8 +274,9 @@ class _ComparativeBar extends StatelessWidget {
         LinearProgressIndicator(
           value: ratio,
           color: color,
-          minHeight: 10,
-          borderRadius: BorderRadius.circular(5),
+          backgroundColor: color.withValues(alpha: 0.14),
+          minHeight: 12,
+          borderRadius: BorderRadius.circular(6),
         ),
       ],
     );
