@@ -122,7 +122,8 @@ class _TransactionDetailScreenState
               role == HouseholdRole.owner;
           final isOwnMember = role == HouseholdRole.member &&
               currentTx.createdBy == currentUid;
-          final canModify = isOwnerOrAdmin || isOwnMember;
+          final canModify = (isOwnerOrAdmin || isOwnMember) &&
+              currentTx.approvalStatus == ApprovalStatus.approved;
 
           final accountName = accounts
                   .where((a) => a.id == currentTx.accountId)

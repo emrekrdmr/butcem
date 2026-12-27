@@ -1,5 +1,6 @@
 import '../core/constants/app_constants.dart';
 import '../core/errors/app_exception.dart';
+import '../models/firestore_converters.dart';
 import '../models/models.dart';
 import '../services/firestore_service.dart';
 
@@ -124,11 +125,19 @@ class HouseholdRepository {
 
     String? targetUid;
     if (trimmed.contains('@')) {
-      final query = await _firestoreService
+      final normalizedEmail = trimmed.toLowerCase();
+      var query = await _firestoreService
           .collection(FirestoreCollections.users)
-          .where('email', isEqualTo: trimmed)
+          .where('email', isEqualTo: normalizedEmail)
           .limit(1)
           .get();
+      if (query.docs.isEmpty && trimmed != normalizedEmail) {
+        query = await _firestoreService
+            .collection(FirestoreCollections.users)
+            .where('email', isEqualTo: trimmed)
+            .limit(1)
+            .get();
+      }
       if (query.docs.isEmpty) {
         throw const NotFoundException(
           'Bu e-posta adresiyle kayıtlı bir kullanıcı bulunamadı. Kullanıcının önce uygulamaya kayıt olması gerekir.',
@@ -261,6 +270,25 @@ class HouseholdRepository {
     await _firestoreService.commitBatch(batch);
   }
 
+  /// Çoklu hane ayrılma sonrasında kullanıcının yeni `activeHouseholdId`
+  /// değerini belirler: yalnızca ayrılınan hane aktif ise diğer aktif bir
+  /// üyeliğe geçer (yoksa `null`); başka bir hanede çalışılıyorsa dokunmaz.
+  static String? resolveActiveHouseholdAfterLeave({
+    required String? currentActiveHouseholdId,
+    required String leavingHouseholdId,
+    required Iterable<String> remainingActiveHouseholdIds,
+  }) {
+    if (currentActiveHouseholdId != leavingHouseholdId) {
+      return currentActiveHouseholdId;
+    }
+    for (final id in remainingActiveHouseholdIds) {
+      if (id.isNotEmpty && id != leavingHouseholdId) {
+        return id;
+      }
+    }
+    return null;
+  }
+
   /// `member` veya `viewer` rolündeki kullanıcının kendi isteğiyle ortak
   /// çalışma alanından ayrılmasını sağlar.
   Future<void> leaveHousehold({
@@ -281,21 +309,81 @@ class HouseholdRepository {
       FirestoreCollections.householdMembers,
       member.id,
     );
+    final userRef = _firestoreService.doc(FirestoreCollections.users, userId);
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    final userSnap = await userRef.get();
+    final currentActiveId = FirestoreConverters.parseNullableString(
+      userSnap.data()?['activeHouseholdId'],
+    );
+    final membershipsSnap = await _firestoreService
+        .collection(FirestoreCollections.householdMembers)
+        .where('userId', isEqualTo: userId)
+        .where('status', isEqualTo: MembershipStatus.active.value)
+        .get();
+    final remainingIds = membershipsSnap.docs
+        .map((d) => FirestoreConverters.parseString(d.data()['householdId']))
+        .where((id) => id != member.householdId)
+        .toList(growable: false);
+    final nextActiveId = resolveActiveHouseholdAfterLeave(
+      currentActiveHouseholdId: currentActiveId,
+      leavingHouseholdId: member.householdId,
+      remainingActiveHouseholdIds: remainingIds,
+    );
+
+    final batch = _firestoreService.batch()
+      ..delete(memberRef);
+    if (currentActiveId == member.householdId) {
+      batch.update(userRef, <String, dynamic>{'activeHouseholdId': nextActiveId});
+    }
+    batch.set(
+      auditRef,
+      AuditLogModel(
+        id: auditRef.id,
+        householdId: member.householdId,
+        actorId: userId,
+        action: AuditAction.delete,
+        entityType: FirestoreCollections.householdMembers,
+        entityId: member.id,
+        summary: 'Üye çalışma alanından kendi isteğiyle ayrıldı: $userId',
+        createdAt: now,
+      ).toMap(),
+    );
+
+    await _firestoreService.commitBatch(batch);
+  }
+
+  /// Çalışma alanını salt okunur olarak arşivler (`isArchived: true`) ve
+  /// `audit_logs` kaydı oluşturur.
+  Future<void> archiveHousehold({
+    required String householdId,
+    required String actorId,
+  }) async {
+    final now = DateTime.now();
+    final ref = _firestoreService.doc(
+      FirestoreCollections.households,
+      householdId,
+    );
     final auditRef =
         _firestoreService.collection(FirestoreCollections.auditLogs).doc();
 
     final batch = _firestoreService.batch()
-      ..delete(memberRef)
+      ..update(ref, <String, dynamic>{
+        'isArchived': true,
+        'updatedAt': FirestoreConverters.toTimestamp(now),
+      })
       ..set(
         auditRef,
         AuditLogModel(
           id: auditRef.id,
-          householdId: member.householdId,
-          actorId: userId,
-          action: AuditAction.delete,
-          entityType: FirestoreCollections.householdMembers,
-          entityId: member.id,
-          summary: 'Üye çalışma alanından kendi isteğiyle ayrıldı: $userId',
+          householdId: householdId,
+          actorId: actorId,
+          action: AuditAction.update,
+          entityType: FirestoreCollections.households,
+          entityId: householdId,
+          summary: 'Çalışma alanı arşivlendi.',
+          metadata: const <String, dynamic>{'isArchived': true},
           createdAt: now,
         ).toMap(),
       );

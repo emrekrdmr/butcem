@@ -62,7 +62,7 @@ final activeHouseholdIdProvider = Provider<String?>((ref) {
     return memberships.first.householdId;
   }
 
-  return profile?.activeHouseholdId;
+  return null;
 });
 
 /// Aktif çalışma alanındaki kullanıcının rolü (`owner`, `member`, `viewer`).

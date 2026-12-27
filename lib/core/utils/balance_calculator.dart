@@ -96,7 +96,10 @@ class DashboardSummary {
       totalBalanceMinor: totalBalance,
       monthlyIncomeMinor: monthlyIncome,
       monthlyExpenseMinor: monthlyExpense,
-      recentTransactions: transactions.take(5).toList(growable: false),
+      recentTransactions: transactions
+          .where((tx) => tx.approvalStatus == ApprovalStatus.approved)
+          .take(5)
+          .toList(growable: false),
     );
   }
 }

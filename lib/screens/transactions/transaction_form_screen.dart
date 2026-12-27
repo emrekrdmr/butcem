@@ -149,9 +149,9 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
       )) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
+            const SnackBar(
               content: Text(
-                'Düzenleme modunda gider tutarı onay eşiğini (${MoneyUtils.formatMinor(activeHousehold!.approvalThresholdMinor!)}) aşamaz. Lütfen yeni bir Harcama Onay Talebi oluşturun.',
+                'Güncellenen tutar çalışma alanı onay eşiğini aştığı için işlem düzenlenemez. Mevcut işlemi silip yeni onay talebi oluşturabilirsiniz.',
               ),
             ),
           );
@@ -205,6 +205,8 @@ class _TransactionFormScreenState extends ConsumerState<TransactionFormScreen> {
           note: _noteController.text,
           transactionDate: _transactionDate,
           actorId: user.uid,
+          actorRole: role,
+          approvalThresholdMinor: activeHousehold?.approvalThresholdMinor,
         );
       } else {
         await repo.createTransaction(

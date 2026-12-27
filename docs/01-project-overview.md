@@ -64,7 +64,7 @@ Bu proje **Firebase Spark (ücretsiz) planı** üzerinde çalışacak şekilde t
 1. **Sunucu Tarafında Zamanlanmış Görev (Cron Job) Yoktur:**
    - Cloud Functions veya Cloud Scheduler olmadan, gece yarısı otomatik olarak tekrarlayan gider oluşturma veya vadesi yaklaşan faturalar için sunucudan push bildirim gönderme imkânı yoktur.
 2. **İstemci Tarafı "Lazy / On-App-Open" Değerlendirme Yaklaşımı:**
-   - `recurring_rules` ve `bills` kontrolleri, yetkili bir kullanıcı (`owner` veya `member`) uygulamayı açtığında ya da ilgili çalışma alanına geçtiğinde istemci tarafındaki servis (`RecurringSyncService`) tarafından çalıştırılır.
+   - `recurring_rules` ve `bills` kontrolleri, yetkili bir kullanıcı (`owner` veya global `admin`) uygulamayı açtığında ya da ilgili çalışma alanına geçtiğinde istemci tarafındaki servis (`PlanningSyncService`) tarafından çalıştırılır (`member` ve `viewer` için otomatik kural çalıştırılmaz).
    - `nextRunAt <= now` olan aktif kurallar tespit edilir ve **idempotent** bir anahtar (ör. `ruleId_YYYY-MM-DD`) veya Firestore `runTransaction` kontrolü ile mükerrer işlem oluşturulması engellenir.
    - Benzer şekilde, vadesi yaklaşan veya geciken faturalar ile bütçe eşik aşımları uygulama açıkken hesaplanır ve `notifications` koleksiyonuna uygulama içi bildirim kaydı olarak yazılır.
 3. **Sınırlamaların Açık Beyanı:**

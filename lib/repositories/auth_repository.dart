@@ -53,7 +53,7 @@ class AuthRepository {
 
     await _commitInitialSetupBatch(
       uid: user.uid,
-      email: email.trim(),
+      email: email.trim().toLowerCase(),
       displayName: displayName.trim(),
       defaultCurrency: defaultCurrency,
     );
@@ -78,7 +78,7 @@ class AuthRepository {
 
     await _commitInitialSetupBatch(
       uid: user.uid,
-      email: user.email ?? '',
+      email: (user.email ?? '').trim().toLowerCase(),
       displayName: fallbackName,
       defaultCurrency: AppConstants.defaultCurrency,
     );

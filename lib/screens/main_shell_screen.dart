@@ -94,7 +94,9 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
     final membershipsAsync = ref.watch(userMembershipsProvider);
     final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
     final isGlobalAdmin = ref.watch(isGlobalAdminProvider);
-    _triggerLazySyncIfNeeded(activeHouseholdId);
+    if (!isGlobalAdmin) {
+      _triggerLazySyncIfNeeded(activeHouseholdId);
+    }
     _seedRolesIfAdminAndEmpty(isGlobalAdmin);
 
     if (profileAsync.isLoading || membershipsAsync.isLoading) {
@@ -129,71 +131,89 @@ class _MainShellScreenState extends ConsumerState<MainShellScreen> {
       );
     }
 
-    final pages = <Widget>[
-      const DashboardScreen(),
-      const TransactionListScreen(),
-      const _PlanHubTab(),
-      const _MoreTab(),
-      if (isGlobalAdmin) const AdminAuditScreen(),
-    ];
+    final pages = isGlobalAdmin
+        ? const <Widget>[
+            AdminAuditScreen(),
+            _MoreTab(),
+          ]
+        : const <Widget>[
+            DashboardScreen(),
+            TransactionListScreen(),
+            _PlanHubTab(),
+            _MoreTab(),
+          ];
 
-    final destinations = <NavigationDestination>[
-      const NavigationDestination(
-        icon: Icon(Icons.dashboard_outlined),
-        selectedIcon: Icon(Icons.dashboard_rounded),
-        label: 'Özet',
-      ),
-      const NavigationDestination(
-        icon: Icon(Icons.receipt_long_outlined),
-        selectedIcon: Icon(Icons.receipt_long_rounded),
-        label: 'İşlemler',
-      ),
-      const NavigationDestination(
-        icon: Icon(Icons.savings_outlined),
-        selectedIcon: Icon(Icons.savings_rounded),
-        label: 'Plan',
-      ),
-      const NavigationDestination(
-        icon: Icon(Icons.menu_rounded),
-        selectedIcon: Icon(Icons.menu_open_rounded),
-        label: 'Daha Fazla',
-      ),
-      if (isGlobalAdmin)
-        const NavigationDestination(
-          icon: Icon(Icons.admin_panel_settings_outlined),
-          selectedIcon: Icon(Icons.admin_panel_settings_rounded),
-          label: 'Sistem',
-        ),
-    ];
+    final destinations = isGlobalAdmin
+        ? const <NavigationDestination>[
+            NavigationDestination(
+              icon: Icon(Icons.admin_panel_settings_outlined),
+              selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+              label: 'Sistem',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.menu_rounded),
+              selectedIcon: Icon(Icons.menu_open_rounded),
+              label: 'Daha Fazla',
+            ),
+          ]
+        : const <NavigationDestination>[
+            NavigationDestination(
+              icon: Icon(Icons.dashboard_outlined),
+              selectedIcon: Icon(Icons.dashboard_rounded),
+              label: 'Özet',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.receipt_long_outlined),
+              selectedIcon: Icon(Icons.receipt_long_rounded),
+              label: 'İşlemler',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.savings_outlined),
+              selectedIcon: Icon(Icons.savings_rounded),
+              label: 'Plan',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.menu_rounded),
+              selectedIcon: Icon(Icons.menu_open_rounded),
+              label: 'Daha Fazla',
+            ),
+          ];
 
-    final railDestinations = <NavigationRailDestination>[
-      const NavigationRailDestination(
-        icon: Icon(Icons.dashboard_outlined),
-        selectedIcon: Icon(Icons.dashboard_rounded),
-        label: Text('Özet'),
-      ),
-      const NavigationRailDestination(
-        icon: Icon(Icons.receipt_long_outlined),
-        selectedIcon: Icon(Icons.receipt_long_rounded),
-        label: Text('İşlemler'),
-      ),
-      const NavigationRailDestination(
-        icon: Icon(Icons.savings_outlined),
-        selectedIcon: Icon(Icons.savings_rounded),
-        label: Text('Plan'),
-      ),
-      const NavigationRailDestination(
-        icon: Icon(Icons.menu_rounded),
-        selectedIcon: Icon(Icons.menu_open_rounded),
-        label: Text('Daha Fazla'),
-      ),
-      if (isGlobalAdmin)
-        const NavigationRailDestination(
-          icon: Icon(Icons.admin_panel_settings_outlined),
-          selectedIcon: Icon(Icons.admin_panel_settings_rounded),
-          label: Text('Sistem & Rol'),
-        ),
-    ];
+    final railDestinations = isGlobalAdmin
+        ? const <NavigationRailDestination>[
+            NavigationRailDestination(
+              icon: Icon(Icons.admin_panel_settings_outlined),
+              selectedIcon: Icon(Icons.admin_panel_settings_rounded),
+              label: Text('Sistem & Rol'),
+            ),
+            NavigationRailDestination(
+              icon: Icon(Icons.menu_rounded),
+              selectedIcon: Icon(Icons.menu_open_rounded),
+              label: Text('Daha Fazla'),
+            ),
+          ]
+        : const <NavigationRailDestination>[
+            NavigationRailDestination(
+              icon: Icon(Icons.dashboard_outlined),
+              selectedIcon: Icon(Icons.dashboard_rounded),
+              label: Text('Özet'),
+            ),
+            NavigationRailDestination(
+              icon: Icon(Icons.receipt_long_outlined),
+              selectedIcon: Icon(Icons.receipt_long_rounded),
+              label: Text('İşlemler'),
+            ),
+            NavigationRailDestination(
+              icon: Icon(Icons.savings_outlined),
+              selectedIcon: Icon(Icons.savings_rounded),
+              label: Text('Plan'),
+            ),
+            NavigationRailDestination(
+              icon: Icon(Icons.menu_rounded),
+              selectedIcon: Icon(Icons.menu_open_rounded),
+              label: Text('Daha Fazla'),
+            ),
+          ];
 
     final safeIndex = _selectedIndex >= pages.length ? 0 : _selectedIndex;
 
@@ -352,7 +372,7 @@ class _MoreTab extends ConsumerWidget {
     final households = ref.watch(userHouseholdsProvider).value ?? const [];
     final activeRole = ref.watch(activeMembershipRoleProvider);
     final unreadCount = ref.watch(unreadNotificationsCountProvider);
-    final canManage = ref.watch(canManageStructureProvider);
+    final canAccessAudit = ref.watch(canAccessAdminAuditProvider);
     final isViewer = ref.watch(isViewerProvider);
     final isGlobalAdmin = ref.watch(isGlobalAdminProvider);
     final isSigningOut = ref.watch(authControllerProvider).isLoading;
@@ -387,7 +407,7 @@ class _MoreTab extends ConsumerWidget {
               onTap: () => context.push(AppRoutes.profile),
             ),
           ),
-          if (households.length > 1 && authUser != null) ...<Widget>[
+          if (!isGlobalAdmin && households.length > 1 && authUser != null) ...<Widget>[
             const SizedBox(height: 10),
             Card(
               child: Padding(
@@ -422,7 +442,7 @@ class _MoreTab extends ConsumerWidget {
               ),
             ),
           ],
-          if (!isViewer) ...<Widget>[
+          if (!isGlobalAdmin && !isViewer) ...<Widget>[
             const SizedBox(height: 16),
             Padding(
               padding: const EdgeInsets.only(left: 4, bottom: 6),
@@ -470,7 +490,7 @@ class _MoreTab extends ConsumerWidget {
           Card(
             child: Column(
               children: <Widget>[
-                if (!isViewer) ...<Widget>[
+                if (!isGlobalAdmin && !isViewer) ...<Widget>[
                   ListTile(
                     leading: const Icon(Icons.fact_check_outlined),
                     title: const Text('Harcama Onayları'),
@@ -479,13 +499,15 @@ class _MoreTab extends ConsumerWidget {
                   ),
                   const Divider(height: 1),
                 ],
-                ListTile(
-                  leading: const Icon(Icons.bar_chart_rounded),
-                  title: const Text('Raporlar & İstatistikler'),
-                  trailing: const Icon(Icons.chevron_right_rounded),
-                  onTap: () => context.push(AppRoutes.reports),
-                ),
-                const Divider(height: 1),
+                if (!isGlobalAdmin) ...<Widget>[
+                  ListTile(
+                    leading: const Icon(Icons.bar_chart_rounded),
+                    title: const Text('Raporlar & İstatistikler'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => context.push(AppRoutes.reports),
+                  ),
+                  const Divider(height: 1),
+                ],
                 ListTile(
                   leading: const Icon(Icons.notifications_outlined),
                   title: const Text('Bildirimler'),
@@ -518,7 +540,7 @@ class _MoreTab extends ConsumerWidget {
           Card(
             child: Column(
               children: <Widget>[
-                if (!isViewer) ...<Widget>[
+                if (!isGlobalAdmin && !isViewer) ...<Widget>[
                   ListTile(
                     leading: const Icon(Icons.groups_outlined),
                     title: const Text('Bütçe Alanı & Üyeler'),
@@ -533,7 +555,7 @@ class _MoreTab extends ConsumerWidget {
                   trailing: const Icon(Icons.chevron_right_rounded),
                   onTap: () => context.push(AppRoutes.settings),
                 ),
-                if (canManage) ...<Widget>[
+                if (canAccessAudit) ...<Widget>[
                   const Divider(height: 1),
                   ListTile(
                     leading: const Icon(Icons.admin_panel_settings_outlined),

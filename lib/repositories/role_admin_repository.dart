@@ -7,12 +7,10 @@ class AdminHouseholdSummary {
   const AdminHouseholdSummary({
     required this.household,
     required this.memberCount,
-    required this.transactionCount,
   });
 
   final HouseholdModel household;
   final int memberCount;
-  final int transactionCount;
 }
 
 /// `roles`, `households` özeti ve `audit_logs` koleksiyonları için yönetim deposu.
@@ -47,6 +45,15 @@ class RoleAdminRepository {
     if (isGlobalAdmin && householdId == '__all__') {
       return _firestoreService
           .collection(FirestoreCollections.auditLogs)
+          .where(
+            'entityType',
+            whereIn: <String>[
+              FirestoreCollections.roles,
+              FirestoreCollections.users,
+              FirestoreCollections.households,
+              FirestoreCollections.householdMembers,
+            ],
+          )
           .orderBy('createdAt', descending: true)
           .limit(100)
           .snapshots()
@@ -76,17 +83,20 @@ class RoleAdminRepository {
 
   /// Sistem yöneticisi (`admin`) tarafından varsayılan 4 rol tanımını
   /// (`admin`, `owner`, `member`, `viewer`) `roles` koleksiyonuna yazar.
+  /// Not: `roles.permissions` yalnızca UI/arayüz politikasını yönetir;
+  /// backend yetkisi sabit `firestore.rules` kurallarıyla zorlanır.
   Future<void> seedDefaultRoles() async {
     const defaults = <RoleModel>[
       RoleModel(
         id: AppRoles.admin,
         name: 'Sistem Yöneticisi',
-        description: 'Tüm alanları, rolleri ve denetim kayıtlarını yönetir.',
+        description:
+            'Sistem rollerini, kullanıcı global rollerini ve denetim kayıtlarını yönetir; özel finansal kayıtlara erişemez.',
         permissions: <String>[
           'roles.manage',
           'audit.read_all',
           'household.manage',
-          'finance.full',
+          'users.manage',
         ],
         priority: 100,
       ),
@@ -97,8 +107,12 @@ class RoleAdminRepository {
             'Çalışma alanı üyelerini, bütçeleri, hesapları ve harcama onaylarını yönetir.',
         permissions: <String>[
           'household.manage',
+          'structure.manage',
           'members.manage',
           'approvals.decide',
+          'transactions.create',
+          'bills.pay',
+          'goals.contribute',
           'finance.full',
         ],
         priority: 80,
@@ -113,6 +127,7 @@ class RoleAdminRepository {
           'transactions.update_own',
           'bills.pay',
           'goals.contribute',
+          'finance.read',
         ],
         priority: 50,
       ),
@@ -178,11 +193,19 @@ class RoleAdminRepository {
       throw const ValidationException('Lütfen geçerli bir e-posta adresi girin.');
     }
 
-    final query = await _firestoreService
+    final normalizedEmail = trimmed.toLowerCase();
+    var query = await _firestoreService
         .collection(FirestoreCollections.users)
-        .where('email', isEqualTo: trimmed)
+        .where('email', isEqualTo: normalizedEmail)
         .limit(1)
         .get();
+    if (query.docs.isEmpty && trimmed != normalizedEmail) {
+      query = await _firestoreService
+          .collection(FirestoreCollections.users)
+          .where('email', isEqualTo: trimmed)
+          .limit(1)
+          .get();
+    }
     if (query.docs.isEmpty) {
       throw const NotFoundException(
         'Bu e-posta adresiyle kayıtlı bir kullanıcı bulunamadı.',
@@ -224,7 +247,7 @@ class RoleAdminRepository {
   }
 
   /// Sistem yöneticisi (`admin`) için tüm çalışma alanlarının özetini ve
-  /// üye/işlem sayılarını getirir.
+  /// üye sayılarını getirir (özel finansal `transactions` sorgusu yapılmaz).
   Future<List<AdminHouseholdSummary>> fetchAllHouseholdsSummary() async {
     final householdsSnap = await _firestoreService
         .collection(FirestoreCollections.households)
@@ -240,17 +263,11 @@ class RoleAdminRepository {
           .where('householdId', isEqualTo: household.id)
           .count()
           .get();
-      final txCountSnap = await _firestoreService
-          .collection(FirestoreCollections.transactions)
-          .where('householdId', isEqualTo: household.id)
-          .count()
-          .get();
 
       summaries.add(
         AdminHouseholdSummary(
           household: household,
           memberCount: membersCountSnap.count ?? 0,
-          transactionCount: txCountSnap.count ?? 0,
         ),
       );
     }

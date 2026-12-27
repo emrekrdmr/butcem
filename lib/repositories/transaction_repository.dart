@@ -135,6 +135,25 @@ class TransactionRepository {
     }
   }
 
+  /// `member` rolü için düzenleme modunda yeni gider tutarının onay eşiğini
+  /// aşıp aşmadığını doğrular.
+  static void validateMemberUpdateThreshold({
+    required TransactionType type,
+    required int amountMinor,
+    required HouseholdRole? actorRole,
+    required int? approvalThresholdMinor,
+  }) {
+    if (actorRole == HouseholdRole.member &&
+        type == TransactionType.expense &&
+        approvalThresholdMinor != null &&
+        approvalThresholdMinor > 0 &&
+        amountMinor > approvalThresholdMinor) {
+      throw const ValidationException(
+        'Güncellenen tutar çalışma alanı onay eşiğini aştığı için işlem düzenlenemez. Mevcut işlemi silip yeni onay talebi oluşturabilirsiniz.',
+      );
+    }
+  }
+
   Future<void> updateTransaction({
     required TransactionModel oldTx,
     required String accountId,
@@ -146,7 +165,20 @@ class TransactionRepository {
     String? note,
     required DateTime transactionDate,
     required String actorId,
+    HouseholdRole? actorRole,
+    int? approvalThresholdMinor,
   }) async {
+    if (oldTx.approvalStatus != ApprovalStatus.approved) {
+      throw const ValidationException(
+        'Onay bekleyen, reddedilen veya iptal edilen işlemler doğrudan düzenlenemez.',
+      );
+    }
+    validateMemberUpdateThreshold(
+      type: type,
+      amountMinor: amountMinor,
+      actorRole: actorRole,
+      approvalThresholdMinor: approvalThresholdMinor,
+    );
     _validateTransactionInput(
       type: type,
       accountId: accountId,
@@ -225,6 +257,11 @@ class TransactionRepository {
     required TransactionModel tx,
     required String actorId,
   }) async {
+    if (tx.approvalStatus != ApprovalStatus.approved) {
+      throw const ValidationException(
+        'Onay bekleyen, reddedilen veya iptal edilen işlemler doğrudan silinemez.',
+      );
+    }
     final now = DateTime.now();
     final deltas = BalanceCalculator.reverseDeltasForTransaction(tx);
     final budgetDeltas = _budgetDeltasForTx(tx, multiplier: -1);

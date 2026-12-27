@@ -240,16 +240,106 @@ final isViewerProvider = Provider<bool>((ref) {
   return ref.watch(activeMembershipRoleProvider) == HouseholdRole.viewer;
 });
 
-/// Kullanıcının aktif çalışma alanında işlem oluşturabilme yetkisi (`owner`, `admin`, `member`).
-final canWriteTransactionsProvider = Provider<bool>((ref) {
-  if (ref.watch(isGlobalAdminProvider)) return true;
+const Map<String, Set<String>> _defaultRolePermissions = <String, Set<String>>{
+  'admin': <String>{
+    'roles.manage',
+    'audit.read_all',
+    'household.manage',
+    'users.manage',
+  },
+  'owner': <String>{
+    'household.manage',
+    'structure.manage',
+    'members.manage',
+    'approvals.decide',
+    'transactions.create',
+    'bills.pay',
+    'goals.contribute',
+    'finance.read',
+    'finance.full',
+  },
+  'member': <String>{
+    'transactions.create',
+    'transactions.update_own',
+    'bills.pay',
+    'goals.contribute',
+    'finance.read',
+  },
+  'viewer': <String>{
+    'finance.read',
+  },
+};
+
+/// `roles` koleksiyonundaki `permissions` listesi yalnızca UI/arayüz politikasını
+/// yönlendirir; backend yetkileri sabit `firestore.rules` kurallarıyla zorlanır.
+final hasPermissionProvider = Provider.family<bool, String>((ref, permission) {
+  final isGlobalAdmin = ref.watch(isGlobalAdminProvider);
+  final roles = ref.watch(rolesListProvider).value ?? const <RoleModel>[];
+
+  if (isGlobalAdmin) {
+    // Global admin yalnızca sistem/yönetişim izinlerine sahiptir; finansal yazma yetkisi yoktur
+    const forbiddenForGlobalAdmin = <String>{
+      'transactions.create',
+      'transactions.update_own',
+      'bills.pay',
+      'goals.contribute',
+      'structure.manage',
+      'finance.full',
+    };
+    if (forbiddenForGlobalAdmin.contains(permission)) return false;
+    final adminRole = roles.where((r) => r.id == 'admin').firstOrNull;
+    if (adminRole != null) {
+      return adminRole.permissions.contains(permission);
+    }
+    return _defaultRolePermissions['admin']!.contains(permission);
+  }
+
   final role = ref.watch(activeMembershipRoleProvider);
-  return role == HouseholdRole.owner || role == HouseholdRole.member;
+  if (role == null) return false;
+
+  final roleDoc = roles.where((r) => r.id == role.value).firstOrNull;
+  final perms = roleDoc != null
+      ? roleDoc.permissions.toSet()
+      : (_defaultRolePermissions[role.value] ?? const <String>{});
+
+  if (perms.contains(permission)) return true;
+  if (role == HouseholdRole.owner &&
+      perms.contains('finance.full') &&
+      _defaultRolePermissions['owner']!.contains(permission)) {
+    return true;
+  }
+  return false;
 });
 
-/// Kullanıcının hesap/kategori yönetebilme yetkisi (`owner`, `admin`).
-final canManageStructureProvider = Provider<bool>((ref) {
-  if (ref.watch(isGlobalAdminProvider)) return true;
+/// Aktif çalışma alanının arşivlenip arşivlenmediği.
+final isArchivedHouseholdProvider = Provider<bool>((ref) {
+  return ref.watch(activeHouseholdProvider)?.isArchived ?? false;
+});
+
+/// Kullanıcının aktif çalışma alanında işlem oluşturabilme yetkisi (`owner`, `member`).
+/// Arşivlenmiş hanelerde ve global `admin` için `false` döner.
+final canWriteTransactionsProvider = Provider<bool>((ref) {
+  if (ref.watch(isGlobalAdminProvider)) return false;
+  if (ref.watch(isArchivedHouseholdProvider)) return false;
   final role = ref.watch(activeMembershipRoleProvider);
-  return role == HouseholdRole.owner;
+  final isRoleAllowed =
+      role == HouseholdRole.owner || role == HouseholdRole.member;
+  return isRoleAllowed && ref.watch(hasPermissionProvider('transactions.create'));
+});
+
+/// Kullanıcının hesap/kategori/bütçe/kural yönetebilme yetkisi (yalnızca `owner`).
+/// Arşivlenmiş hanelerde ve global `admin` için `false` döner.
+final canManageStructureProvider = Provider<bool>((ref) {
+  if (ref.watch(isGlobalAdminProvider)) return false;
+  if (ref.watch(isArchivedHouseholdProvider)) return false;
+  final role = ref.watch(activeMembershipRoleProvider);
+  if (role != HouseholdRole.owner) return false;
+  return ref.watch(hasPermissionProvider('structure.manage')) ||
+      ref.watch(hasPermissionProvider('household.manage'));
+});
+
+/// Denetim kayıtları / Sistem & Rol Yönetimi ekranına erişim yetkisi (`owner` veya global `admin`).
+final canAccessAdminAuditProvider = Provider<bool>((ref) {
+  if (ref.watch(isGlobalAdminProvider)) return true;
+  return ref.watch(activeMembershipRoleProvider) == HouseholdRole.owner;
 });

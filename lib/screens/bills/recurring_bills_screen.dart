@@ -9,6 +9,7 @@ import '../../core/utils/validators.dart';
 import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
+import '../../providers/governance_providers.dart';
 import '../../providers/planning_providers.dart';
 import '../../widgets/confirm_delete_dialog.dart';
 import '../../widgets/empty_state_view.dart';
@@ -245,6 +246,10 @@ class RecurringBillsScreen extends ConsumerWidget {
                                   bill: bill,
                                   accountId: selectedAccountId,
                                   actorId: user.uid,
+                                  actorRole: ref.read(activeMembershipRoleProvider),
+                                  approvalThresholdMinor: ref
+                                      .read(activeHouseholdProvider)
+                                      ?.approvalThresholdMinor,
                                 );
                             if (ctx.mounted) Navigator.of(ctx).pop();
                             if (context.mounted) {
@@ -531,7 +536,7 @@ class RecurringBillsScreen extends ConsumerWidget {
         appBar: AppBar(
           title: const Text('Faturalar & Kurallar'),
           actions: <Widget>[
-            if (canWrite)
+            if (canManage)
               IconButton(
                 tooltip: 'Şimdi Senkronize Et',
                 onPressed: syncState.isLoading

@@ -14,9 +14,9 @@ Kullanıcıların gelir ve giderlerini takip etmelerini, bütçelerini planlamal
 | :--- | :--- | :--- |
 | **Mobil Arayüz** | Flutter `3.29.1` (Material 3) & Dart `3.7.0` | Android öncelikli responsive arayüz (`NavigationBar` / `NavigationRail`), açık/koyu tema |
 | **Durum Yönetimi** | `flutter_riverpod: ^3.3.2` | Reaktif stream/future provider'lar ve test edilebilir bağımlılık enjeksiyonu |
-| **Navigasyon & Guard** | `go_router: ^14.8.1` | Oturum ve rol bazlı rota yönlendirmesi (`?denied=1` yetki koruması) |
+| **Navigasyon & Guard** | `go_router: ^17.0.0` | Oturum ve rol bazlı rota yönlendirmesi (`?denied=1` yetki koruması) |
 | **Kimlik Doğrulama** | `firebase_auth: ^5.5.1` | E-posta/şifre ile kayıt, giriş, şifre sıfırlama ve profil adı senkronizasyonu |
-| **Veritabanı** | `cloud_firestore: ^5.6.5` (`firebase_core: ^3.12.1`) | 16 koleksiyon, atomik `runTransaction` ve `WriteBatch` işlemleri (**Spark ücretsiz plan**; Cloud Functions kullanılmaz) |
+| **Veritabanı** | `cloud_firestore: ^5.6.5` (`firebase_core: ^3.12.1`) | 16 koleksiyon, atomik `runTransaction` ve `WriteBatch` işlemleri (**Spark ücretsiz plan**; Cloud Functions kullanılmaz — tekrarlayan kurallar yalnızca `owner` oturumunda istemci lazy sync ile işlenir ve bakiye/bütçe tutarlılığı Firestore Rules alan beyaz listeleriyle korunur) |
 | **Güvenlik** | `firestore.rules` & `firestore.indexes.json` | Sunucu tarafında 4 rollü RBAC, `household_members` izolasyonu ve append-only `audit_logs` |
 
 ---
@@ -44,7 +44,7 @@ Kullanıcıların gelir ve giderlerini takip etmelerini, bütçelerini planlamal
 
 ---
 
-## 20 Ekran Listesi (`lib/screens/`)
+## 20 Ekran Listesi (`lib/screens/` — 19 İçerik Ekranı + 1 Ana Navigasyon Kabuğu)
 
 1. `main_shell_screen.dart` — Rol bazlı dinamik alt/yan navigasyon kabuğu
 2. `auth/login_screen.dart` — Oturum açma
@@ -73,7 +73,7 @@ Kullanıcıların gelir ve giderlerini takip etmelerini, bütçelerini planlamal
 
 | Rol | Kapsam | Temel Yetkiler ve Kısıtlar |
 | :--- | :--- | :--- |
-| **`admin`** | Global Sistem Yöneticisi (`users.globalRole == 'admin'`) | Tüm çalışma alanlarının özetini ve tüm `audit_logs` kayıtlarını görür; `roles` tanımlarını günceller/seed eder; e-posta ile `users.globalRole` (`admin` ↔ `user`) atar. |
+| **`admin`** | Global Sistem Yöneticisi (`users.globalRole == 'admin'`) | Tüm çalışma alanlarının (`households`) özetini ve yalnızca sistem/yönetişim audit kayıtlarını (`roles`, `users`, `households`, `household_members`) görür; `roles` kataloğunu günceller/seed eder; e-posta ile `users.globalRole` (`admin` ↔ `user`) atar. Başka kullanıcıların özel finansal kayıtlarına ve hane içi finansal audit kayıtlarına erişemez. |
 | **`owner`** | Çalışma Alanı Sahibi (`household_members.role == 'owner'`) | Kendi çalışma alanındaki tüm finansal modüllere, `+` oluşturma butonlarına, `approvalThresholdMinor` ayarına, üye ekleme/çıkarma (`member`/`viewer`) işlemlerine, onay/ret kararlarına ve alanın `audit_logs` kayıtlarına tam erişir. |
 | **`member`** | Katkıcı Üye (`household_members.role == 'member'`) | İşlem ekler ve kendi işlemini düzenler; eşik üstü giderlerde onay talebi açar ve kendi `pending` talebini `İptal Et` (`cancelled`) ile geri çekebilir; fatura öder ve birikim hedefine katkı yapar. Denetim kayıtları menüsü gizlidir. |
 | **`viewer`** | Salt Okunur İzleyici (`household_members.role == 'viewer'`) | Yalnızca Özet, İşlemler, Bütçeler, Tasarruf Hedefleri ve Raporlar/Bildirimler/Profil/Ayarlar ekranlarını salt okunur görür. Onaylar, Faturalar, Üye Yönetimi ve Denetim ekranları menüden gizlidir ve route korumalıdır. |
@@ -109,7 +109,7 @@ flutter pub get
 # 2. Statik kod analizini çalıştır
 flutter analyze
 
-# 3. Tüm birim, widget ve 4 rol RBAC testlerini çalıştır (73 test)
+# 3. Tüm birim, widget ve 4 rol RBAC testlerini çalıştır (82 test)
 flutter test
 
 # 4. Uygulamayı başlat

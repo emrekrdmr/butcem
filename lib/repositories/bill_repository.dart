@@ -79,6 +79,23 @@ class BillRepository {
     await _firestoreService.commitBatch(batch);
   }
 
+  /// `member` rolü için fatura tutarının çalışma alanı onay eşiğini aşıp
+  /// aşmadığını doğrular.
+  static void validateBillPaymentPermission({
+    required int amountMinor,
+    required HouseholdRole? actorRole,
+    required int? approvalThresholdMinor,
+  }) {
+    if (actorRole == HouseholdRole.member &&
+        approvalThresholdMinor != null &&
+        approvalThresholdMinor > 0 &&
+        amountMinor > approvalThresholdMinor) {
+      throw const ValidationException(
+        'Fatura tutarı çalışma alanı onay eşiğini aştığı için yalnızca Alan Sahibi (owner) tarafından ödenebilir.',
+      );
+    }
+  }
+
   /// Faturayı tek `runTransaction` içinde ödendi olarak işaretler, gerçek
   /// gider işlemi oluşturur, hesap bakiyesini düşer ve eşleşen bütçeyi
   /// günceller.
@@ -86,11 +103,18 @@ class BillRepository {
     required BillModel bill,
     required String accountId,
     required String actorId,
+    HouseholdRole? actorRole,
+    int? approvalThresholdMinor,
     String currency = AppConstants.defaultCurrency,
   }) async {
     if (bill.status == BillStatus.paid) {
       throw const ValidationException('Bu fatura zaten ödenmiş.');
     }
+    validateBillPaymentPermission(
+      amountMinor: bill.amountMinor,
+      actorRole: actorRole,
+      approvalThresholdMinor: approvalThresholdMinor,
+    );
 
     final now = DateTime.now();
     final billRef = _firestoreService.doc(

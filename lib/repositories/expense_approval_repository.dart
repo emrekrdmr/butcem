@@ -12,10 +12,41 @@ class ExpenseApprovalRepository {
 
   final FirestoreService _firestoreService;
 
-  Stream<List<ExpenseApprovalModel>> watchApprovals(String householdId) {
-    return _firestoreService
+  /// Onay/ret kararı sonrasında talep sahibine (`approval.requestedBy`)
+  /// gönderilecek bildirim modelini üretir.
+  static NotificationModel buildDecisionNotification({
+    required String id,
+    required ExpenseApprovalModel approval,
+    required String txTitle,
+    required bool approve,
+    required DateTime createdAt,
+  }) {
+    return NotificationModel(
+      id: id,
+      userId: approval.requestedBy,
+      householdId: approval.householdId,
+      type: NotificationType.approvalUpdate,
+      title: approve ? 'Harcama Onaylandı' : 'Harcama Reddedildi',
+      body: approve
+          ? '"$txTitle" harcama talebiniz onaylandı.'
+          : '"$txTitle" harcama talebiniz reddedildi.',
+      isRead: false,
+      relatedEntityId: approval.id,
+      createdAt: createdAt,
+    );
+  }
+
+  Stream<List<ExpenseApprovalModel>> watchApprovals(
+    String householdId, {
+    String? requestedBy,
+  }) {
+    var query = _firestoreService
         .collection(FirestoreCollections.expenseApprovals)
-        .where('householdId', isEqualTo: householdId)
+        .where('householdId', isEqualTo: householdId);
+    if (requestedBy != null && requestedBy.isNotEmpty) {
+      query = query.where('requestedBy', isEqualTo: requestedBy);
+    }
+    return query
         .orderBy('createdAt', descending: true)
         .snapshots()
         .map((snapshot) {
@@ -205,17 +236,11 @@ class ExpenseApprovalRepository {
 
       transaction.set(
         notifRef,
-        NotificationModel(
+        buildDecisionNotification(
           id: notifRef.id,
-          userId: latestApproval.requestedBy,
-          householdId: latestApproval.householdId,
-          type: NotificationType.approvalUpdate,
-          title: approve ? 'Harcama Onaylandı' : 'Harcama Reddedildi',
-          body: approve
-              ? '"${tx.title}" harcama talebiniz onaylandı.'
-              : '"${tx.title}" harcama talebiniz reddedildi.',
-          isRead: false,
-          relatedEntityId: latestApproval.id,
+          approval: latestApproval,
+          txTitle: tx.title,
+          approve: approve,
           createdAt: now,
         ).toMap(),
       );

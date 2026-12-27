@@ -44,16 +44,27 @@ final settingsProfileRepositoryProvider =
   );
 });
 
-/// Aktif çalışma alanındaki harcama onay talepleri.
+/// Aktif çalışma alanındaki harcama onay talepleri (`member` yalnızca kendi
+/// taleplerini sorgular).
 final expenseApprovalsProvider =
     StreamProvider<List<ExpenseApprovalModel>>((ref) {
   final householdId = ref.watch(activeHouseholdIdProvider);
+  final canManage = ref.watch(canManageStructureProvider);
+  final user = ref.watch(authStateProvider).value;
   if (householdId == null || householdId.isEmpty) {
     return Stream<List<ExpenseApprovalModel>>.value(
       const <ExpenseApprovalModel>[],
     );
   }
-  return ref.watch(expenseApprovalRepositoryProvider).watchApprovals(householdId);
+  if (!canManage && user == null) {
+    return Stream<List<ExpenseApprovalModel>>.value(
+      const <ExpenseApprovalModel>[],
+    );
+  }
+  return ref.watch(expenseApprovalRepositoryProvider).watchApprovals(
+        householdId,
+        requestedBy: canManage ? null : user!.uid,
+      );
 });
 
 /// Oturum açmış kullanıcının bildirimleri.

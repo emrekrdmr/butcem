@@ -25,7 +25,7 @@ class AdminAuditScreen extends ConsumerWidget {
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController(text: role.name);
     final descCtrl = TextEditingController(text: role.description);
-    final permsCtrl = TextEditingController(text: role.permissions.join(', '));
+    final priorityCtrl = TextEditingController(text: '${role.priority}');
     var isSaving = false;
 
     await showDialog<void>(
@@ -63,10 +63,29 @@ class AdminAuditScreen extends ConsumerWidget {
                       ),
                       const SizedBox(height: 12),
                       TextFormField(
-                        controller: permsCtrl,
-                        maxLines: 2,
+                        controller: priorityCtrl,
+                        keyboardType: TextInputType.number,
+                        validator: (v) {
+                          final parsed = int.tryParse((v ?? '').trim());
+                          if (parsed == null || parsed < 0) {
+                            return 'Geçerli bir öncelik sayısı girin.';
+                          }
+                          return null;
+                        },
                         decoration: const InputDecoration(
-                          labelText: 'Yetki Özeti (virgülle ayrılmış)',
+                          labelText: 'Öncelik (Priority)',
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      InputDecorator(
+                        decoration: const InputDecoration(
+                          labelText: 'Rol Politika Özeti (Salt Okunur)',
+                        ),
+                        child: Text(
+                          role.permissions.isEmpty
+                              ? '-'
+                              : role.permissions.join(', '),
+                          style: Theme.of(ctx).textTheme.bodySmall,
                         ),
                       ),
                     ],
@@ -89,18 +108,17 @@ class AdminAuditScreen extends ConsumerWidget {
                           if (user == null) return;
                           setDialogState(() => isSaving = true);
                           try {
-                            final parsedPerms = permsCtrl.text
-                                .split(',')
-                                .map((e) => e.trim())
-                                .where((e) => e.isNotEmpty)
-                                .toList(growable: false);
+                            final priority = int.tryParse(
+                                  priorityCtrl.text.trim(),
+                                ) ??
+                                role.priority;
                             await ref
                                 .read(roleAdminRepositoryProvider)
                                 .updateRole(
                                   role.copyWith(
                                     name: nameCtrl.text.trim(),
                                     description: descCtrl.text.trim(),
-                                    permissions: parsedPerms,
+                                    priority: priority,
                                   ),
                                   actorId: user.uid,
                                   householdId:
@@ -244,7 +262,7 @@ class AdminAuditScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(currentUserProfileProvider).value;
     final isGlobalAdmin = profile?.globalRole == GlobalUserRole.admin;
-    final canReadAudit = ref.watch(canManageStructureProvider);
+    final canReadAudit = ref.watch(canAccessAdminAuditProvider);
     final auditAsync = ref.watch(auditLogsProvider);
     final actionFilter = ref.watch(auditActionFilterProvider);
 
@@ -286,7 +304,7 @@ class AdminAuditScreen extends ConsumerWidget {
             isScrollable: true,
             tabs: <Tab>[
               Tab(text: 'Denetim Kayıtları'),
-              Tab(text: 'Rol Tanımları'),
+              Tab(text: 'Rol Tanımları & Metadata Kataloğu'),
               Tab(text: 'Çalışma Alanları'),
             ],
           ),
@@ -433,6 +451,19 @@ class _RolesTab extends StatelessWidget {
               Card(
                 child: ListTile(
                   leading: const CircleAvatar(
+                    child: Icon(Icons.info_outline_rounded),
+                  ),
+                  title: const Text('Rol Tanımları & Metadata Kataloğu'),
+                  subtitle: const Text(
+                    'Uygulamada sabit 4 rol (admin, owner, member, viewer) bulunur. Bu katalog uygulama içi arayüz politikasını ve rol açıklamalarını yönetir; backend sınırları firestore.rules tarafından korunur.',
+                  ),
+                  isThreeLine: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Card(
+                child: ListTile(
+                  leading: const CircleAvatar(
                     child: Icon(Icons.manage_accounts_outlined),
                   ),
                   title: const Text('Global Sistem Yöneticisi (admin) Yönetimi'),
@@ -528,7 +559,7 @@ class _HouseholdsSummaryTab extends StatelessWidget {
                   title: Text(h.name),
                   subtitle: Text(
                     'Tür: ${h.type == HouseholdType.shared ? 'Ortak' : 'Bireysel'} • '
-                    'Üye: ${item.memberCount} • İşlem: ${item.transactionCount}'
+                    'Üye: ${item.memberCount}'
                     '${h.approvalThresholdMinor != null ? ' • Eşik: ${MoneyUtils.formatMinor(h.approvalThresholdMinor!)}' : ''}',
                   ),
                   isThreeLine: true,

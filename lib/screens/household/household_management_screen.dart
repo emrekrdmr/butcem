@@ -299,6 +299,40 @@ class HouseholdManagementScreen extends ConsumerWidget {
     );
   }
 
+  Future<void> _confirmArchiveHousehold(
+    BuildContext context,
+    WidgetRef ref,
+    HouseholdModel household,
+    String actorId,
+  ) async {
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Çalışma Alanını Arşivle',
+      message:
+          '"${household.name}" çalışma alanı arşivlendiğinde salt okunur hale gelir; yeni işlem, fatura, hedef veya üye eklenemez.',
+      confirmLabel: 'Arşivle',
+    );
+    if (confirmed != true || !context.mounted) return;
+
+    try {
+      await ref.read(householdRepositoryProvider).archiveHousehold(
+            householdId: household.id,
+            actorId: actorId,
+          );
+      ref.invalidate(userHouseholdsProvider);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Çalışma alanı arşivlendi.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        final msg = e is AppException ? e.message : e.toString();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      }
+    }
+  }
+
   Future<void> _confirmLeaveHousehold(
     BuildContext context,
     WidgetRef ref,
@@ -346,8 +380,11 @@ class HouseholdManagementScreen extends ConsumerWidget {
     final householdsAsync = ref.watch(userHouseholdsProvider);
     final membersAsync = ref.watch(activeHouseholdMembersProvider);
     final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
+    final activeHousehold = ref.watch(activeHouseholdProvider);
     final currentUser = ref.watch(authStateProvider).value;
     final canManage = ref.watch(canManageStructureProvider);
+    final isOwnerRole = ref.watch(activeMembershipRoleProvider) == HouseholdRole.owner;
+    final isArchived = activeHousehold?.isArchived ?? false;
 
     return Scaffold(
       appBar: AppBar(
@@ -371,6 +408,19 @@ class HouseholdManagementScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
         children: <Widget>[
+          if (isArchived) ...<Widget>[
+            Card(
+              color: Theme.of(context).colorScheme.surfaceContainerHighest,
+              child: const ListTile(
+                leading: Icon(Icons.archive_outlined),
+                title: Text('Arşivlenmiş Çalışma Alanı'),
+                subtitle: Text(
+                  'Bu çalışma alanı salt okunurdur; yeni işlem, fatura, hedef veya üye eklenemez.',
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Text(
             'Çalışma Alanlarım',
             style: Theme.of(context).textTheme.titleMedium,
@@ -402,17 +452,32 @@ class HouseholdManagementScreen extends ConsumerWidget {
                       title: Text(h.name),
                       subtitle: Text(
                         '${h.type == HouseholdType.shared ? 'Ortak / Aile Bütçesi' : 'Bireysel Bütçe'}'
+                        '${h.isArchived ? ' • Arşivli' : ''}'
                         '${h.approvalThresholdMinor != null ? ' • Onay Eşiği: ${MoneyUtils.formatMinor(h.approvalThresholdMinor!)}' : ''}',
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          if (isSelected && canManage)
+                          if (isSelected && canManage && !h.isArchived)
                             IconButton(
                               tooltip: 'Onay Eşiğini Düzenle',
                               onPressed: () =>
                                   _showThresholdDialog(context, ref, h),
                               icon: const Icon(Icons.tune_rounded),
+                            ),
+                          if (isSelected &&
+                              isOwnerRole &&
+                              !h.isArchived &&
+                              currentUser != null)
+                            IconButton(
+                              tooltip: 'Çalışma Alanını Arşivle',
+                              onPressed: () => _confirmArchiveHousehold(
+                                context,
+                                ref,
+                                h,
+                                currentUser.uid,
+                              ),
+                              icon: const Icon(Icons.archive_outlined),
                             ),
                           isSelected
                               ? const Icon(Icons.check_circle_rounded)

@@ -1,11 +1,19 @@
+import 'package:butcem/core/errors/app_exception.dart';
 import 'package:butcem/models/models.dart';
 import 'package:butcem/providers/auth_providers.dart';
 import 'package:butcem/providers/finance_providers.dart';
 import 'package:butcem/providers/governance_providers.dart';
 import 'package:butcem/providers/planning_providers.dart';
+import 'package:butcem/repositories/bill_repository.dart';
+import 'package:butcem/repositories/expense_approval_repository.dart';
+import 'package:butcem/repositories/household_repository.dart';
+import 'package:butcem/repositories/role_admin_repository.dart';
+import 'package:butcem/repositories/transaction_repository.dart';
 import 'package:butcem/screens/approvals/expense_approvals_screen.dart';
+import 'package:butcem/screens/bills/recurring_bills_screen.dart';
 import 'package:butcem/screens/budgets/budgets_screen.dart';
 import 'package:butcem/screens/main_shell_screen.dart';
+import 'package:butcem/screens/transactions/transaction_detail_screen.dart';
 import 'package:butcem/screens/transactions/transaction_form_screen.dart';
 import 'package:butcem/services/planning_sync_service.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -80,10 +88,11 @@ void main() {
 
     final isAdmin = globalRole == GlobalUserRole.admin;
     final isViewer = !isAdmin && householdRole == HouseholdRole.viewer;
-    final canWrite = isAdmin ||
-        householdRole == HouseholdRole.owner ||
-        householdRole == HouseholdRole.member;
-    final canManage = isAdmin || householdRole == HouseholdRole.owner;
+    final canWrite = !isAdmin &&
+        (householdRole == HouseholdRole.owner ||
+            householdRole == HouseholdRole.member);
+    final canManage = !isAdmin && householdRole == HouseholdRole.owner;
+    final canAccessAudit = isAdmin || householdRole == HouseholdRole.owner;
 
     return ProviderScope(
       overrides: [
@@ -105,6 +114,7 @@ void main() {
         isViewerProvider.overrideWithValue(isViewer),
         canWriteTransactionsProvider.overrideWithValue(canWrite),
         canManageStructureProvider.overrideWithValue(canManage),
+        canAccessAdminAuditProvider.overrideWithValue(canAccessAudit),
         userHouseholdsProvider.overrideWith(
           (ref) => Future<List<HouseholdModel>>.value([household]),
         ),
@@ -242,9 +252,16 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Sistem'), findsOneWidget);
+      expect(find.text('Özet'), findsNothing);
+      expect(find.text('İşlemler'), findsNothing);
+      expect(find.text('Plan'), findsNothing);
       await tester.tap(find.text('Daha Fazla'));
       await tester.pumpAndSettle();
       expect(find.text('Sistem & Rol Yönetimi'), findsOneWidget);
+      expect(find.text('Hesaplar / Cüzdanlar'), findsNothing);
+      expect(find.text('Harcama Onayları'), findsNothing);
+      expect(find.text('Raporlar & İstatistikler'), findsNothing);
+      expect(find.text('Bütçe Alanı & Üyeler'), findsNothing);
     });
   });
 
@@ -400,6 +417,364 @@ void main() {
       expect(
         find.text('Bütçe limitine tam olarak ulaşıldı!'),
         findsOneWidget,
+      );
+    });
+
+    test('member eşik üstü faturayı doğrudan ödeyemez, owner ödeyebilir', () {
+      expect(
+        () => BillRepository.validateBillPaymentPermission(
+          amountMinor: 600000,
+          actorRole: HouseholdRole.member,
+          approvalThresholdMinor: 500000,
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      expect(
+        () => BillRepository.validateBillPaymentPermission(
+          amountMinor: 600000,
+          actorRole: HouseholdRole.owner,
+          approvalThresholdMinor: 500000,
+        ),
+        returnsNormally,
+      );
+    });
+
+    testWidgets(
+        'TransactionDetailScreen pending/cancelled işlemde Düzenle ve Sil butonlarını gizler',
+        (tester) async {
+      final pendingTx = TransactionModel(
+        id: 'tx_pending',
+        householdId: 'h_1',
+        accountId: 'acc_1',
+        categoryId: 'cat_1',
+        type: TransactionType.expense,
+        amountMinor: 600000,
+        title: 'Bekleyen Harcama',
+        transactionDate: now,
+        approvalStatus: ApprovalStatus.pending,
+        createdBy: 'u_owner',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            authStateProvider.overrideWith(
+              (ref) => Stream<User?>.value(_FakeUser('u_owner')),
+            ),
+            currentUserProfileProvider.overrideWith(
+              (ref) => Stream<UserModel?>.value(null),
+            ),
+            activeMembershipRoleProvider.overrideWithValue(HouseholdRole.owner),
+            transactionsProvider.overrideWith(
+              (ref) => Stream<List<TransactionModel>>.value([pendingTx]),
+            ),
+            accountsProvider.overrideWith(
+              (ref) => Stream<List<AccountModel>>.value(const <AccountModel>[]),
+            ),
+            categoriesProvider.overrideWith(
+              (ref) =>
+                  Stream<List<CategoryModel>>.value(const <CategoryModel>[]),
+            ),
+          ],
+          child: MaterialApp(
+            home: TransactionDetailScreen(
+              transactionId: 'tx_pending',
+              initialTransaction: pendingTx,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Bekleyen Harcama'), findsOneWidget);
+      expect(find.text('Düzenle'), findsNothing);
+      expect(find.text('Sil'), findsNothing);
+    });
+
+    test('member onaylı gideri düzenlerken tutarı eşik üstüne çıkaramaz', () {
+      expect(
+        () => TransactionRepository.validateMemberUpdateThreshold(
+          type: TransactionType.expense,
+          amountMinor: 600000,
+          actorRole: HouseholdRole.member,
+          approvalThresholdMinor: 500000,
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      expect(
+        () => TransactionRepository.validateMemberUpdateThreshold(
+          type: TransactionType.expense,
+          amountMinor: 500000,
+          actorRole: HouseholdRole.member,
+          approvalThresholdMinor: 500000,
+        ),
+        returnsNormally,
+      );
+      expect(
+        () => TransactionRepository.validateMemberUpdateThreshold(
+          type: TransactionType.expense,
+          amountMinor: 600000,
+          actorRole: HouseholdRole.owner,
+          approvalThresholdMinor: 500000,
+        ),
+        returnsNormally,
+      );
+    });
+
+    testWidgets(
+        'RecurringBillsScreen member rolünde kural ekleme, düzenleme ve senkronizasyon kontrollerini gizler',
+        (tester) async {
+      final rules = <RecurringRuleModel>[
+        RecurringRuleModel(
+          id: 'rule_1',
+          householdId: 'h_1',
+          accountId: 'acc_1',
+          categoryId: 'cat_1',
+          type: CategoryType.expense,
+          title: 'Kira',
+          amountMinor: 1500000,
+          frequency: RecurrenceFrequency.monthly,
+          nextRunAt: now,
+          isActive: true,
+          createdBy: 'u_owner',
+          createdAt: now,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            canManageStructureProvider.overrideWithValue(false),
+            canWriteTransactionsProvider.overrideWithValue(true),
+            billsProvider.overrideWith(
+              (ref) => Stream<List<BillModel>>.value(const <BillModel>[]),
+            ),
+            recurringRulesProvider.overrideWith(
+              (ref) => Stream<List<RecurringRuleModel>>.value(rules),
+            ),
+            planningSyncControllerProvider.overrideWith(
+              _FakePlanningSyncController.new,
+            ),
+            accountsProvider.overrideWith(
+              (ref) => Stream<List<AccountModel>>.value(const <AccountModel>[]),
+            ),
+            categoriesProvider.overrideWith(
+              (ref) =>
+                  Stream<List<CategoryModel>>.value(const <CategoryModel>[]),
+            ),
+          ],
+          child: const MaterialApp(home: RecurringBillsScreen()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Şimdi Senkronize Et'), findsNothing);
+      await tester.tap(find.text('Tekrarlayan Kurallar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Kira'), findsOneWidget);
+      expect(find.text('Kural Ekle'), findsNothing);
+      expect(find.byType(Switch), findsNothing);
+      expect(find.byTooltip('Sil'), findsNothing);
+    });
+
+    test(
+        'global admin için canWriteTransactionsProvider false döner, hasPermissionProvider roles koleksiyonunu değerlendirir',
+        () {
+      final adminContainer = ProviderContainer(
+        overrides: [
+          isGlobalAdminProvider.overrideWithValue(true),
+          activeMembershipRoleProvider.overrideWithValue(HouseholdRole.owner),
+          rolesListProvider.overrideWithValue(
+            const AsyncData<List<RoleModel>>(<RoleModel>[
+              RoleModel(
+                id: 'admin',
+                name: 'Sistem Yöneticisi',
+                description: 'Yönetim',
+                permissions: <String>['roles.manage', 'audit.read_all'],
+                priority: 100,
+              ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(adminContainer.dispose);
+
+      expect(adminContainer.read(canWriteTransactionsProvider), isFalse);
+      expect(adminContainer.read(canManageStructureProvider), isFalse);
+      expect(adminContainer.read(canAccessAdminAuditProvider), isTrue);
+      expect(adminContainer.read(hasPermissionProvider('roles.manage')), isTrue);
+      expect(
+        adminContainer.read(hasPermissionProvider('transactions.create')),
+        isFalse,
+      );
+
+      final memberContainer = ProviderContainer(
+        overrides: [
+          isGlobalAdminProvider.overrideWithValue(false),
+          activeMembershipRoleProvider.overrideWithValue(HouseholdRole.member),
+          rolesListProvider.overrideWithValue(
+            const AsyncData<List<RoleModel>>(<RoleModel>[
+              RoleModel(
+                id: 'member',
+                name: 'Üye',
+                description: 'Katkıcı',
+                permissions: <String>['transactions.create', 'bills.pay'],
+                priority: 50,
+              ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(memberContainer.dispose);
+
+      expect(memberContainer.read(canWriteTransactionsProvider), isTrue);
+      expect(memberContainer.read(canManageStructureProvider), isFalse);
+      expect(memberContainer.read(hasPermissionProvider('bills.pay')), isTrue);
+      expect(
+        memberContainer.read(hasPermissionProvider('structure.manage')),
+        isFalse,
+      );
+
+      final summary = AdminHouseholdSummary(
+        household: HouseholdModel(
+          id: 'h_1',
+          name: 'Ortak Alan',
+          type: HouseholdType.shared,
+          currency: 'TRY',
+          ownerId: 'u_owner',
+          createdAt: now,
+          updatedAt: now,
+        ),
+        memberCount: 3,
+      );
+      expect(summary.memberCount, 3);
+      expect(summary.household.id, 'h_1');
+    });
+
+    test(
+        'hasPermissionProvider açık boş izin listesinde ([]) false döner ve karar bildirimi talep sahibine üretilir',
+        () {
+      final emptyPermsContainer = ProviderContainer(
+        overrides: [
+          isGlobalAdminProvider.overrideWithValue(false),
+          activeMembershipRoleProvider.overrideWithValue(HouseholdRole.member),
+          rolesListProvider.overrideWithValue(
+            const AsyncData<List<RoleModel>>(<RoleModel>[
+              RoleModel(
+                id: 'member',
+                name: 'Üye',
+                description: 'İzinsiz',
+                permissions: <String>[],
+                priority: 50,
+              ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(emptyPermsContainer.dispose);
+
+      expect(
+        emptyPermsContainer.read(hasPermissionProvider('transactions.create')),
+        isFalse,
+      );
+      expect(
+        emptyPermsContainer.read(canWriteTransactionsProvider),
+        isFalse,
+      );
+
+      final approval = ExpenseApprovalModel(
+        id: 'ap_99',
+        householdId: 'h_1',
+        transactionId: 'tx_99',
+        requestedBy: 'u_member',
+        amountMinor: 750000,
+        status: ApprovalStatus.pending,
+        createdAt: now,
+      );
+      final notif = ExpenseApprovalRepository.buildDecisionNotification(
+        id: 'n_99',
+        approval: approval,
+        txTitle: 'Laptop',
+        approve: true,
+        createdAt: now,
+      );
+      expect(notif.userId, 'u_member');
+      expect(notif.householdId, 'h_1');
+      expect(notif.type, NotificationType.approvalUpdate);
+      expect(notif.title, 'Harcama Onaylandı');
+    });
+
+    test(
+        'activeHouseholdIdProvider üyelik listesi boşsa profile.activeHouseholdId olsa bile null döner',
+        () {
+      final staleProfile = UserModel(
+        uid: 'u_removed',
+        email: 'removed@butcem.com',
+        displayName: 'Removed',
+        globalRole: GlobalUserRole.user,
+        activeHouseholdId: 'h_deleted_or_removed',
+        createdAt: now,
+        updatedAt: now,
+      );
+
+      final container = ProviderContainer(
+        overrides: [
+          currentUserProfileProvider.overrideWithValue(
+            AsyncData<UserModel?>(staleProfile),
+          ),
+          userMembershipsProvider.overrideWithValue(
+            const AsyncData<List<HouseholdMemberModel>>(<HouseholdMemberModel>[]),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      expect(container.read(activeHouseholdIdProvider), isNull);
+    });
+
+    test(
+        'arşivlenmiş çalışma alanında yazma yetkileri kapatılır ve çoklu hane ayrılma aktif haneyi doğru korur/geçirir',
+        () {
+      final archivedContainer = ProviderContainer(
+        overrides: [
+          isGlobalAdminProvider.overrideWithValue(false),
+          activeMembershipRoleProvider.overrideWithValue(HouseholdRole.owner),
+          isArchivedHouseholdProvider.overrideWithValue(true),
+        ],
+      );
+      addTearDown(archivedContainer.dispose);
+
+      expect(archivedContainer.read(canWriteTransactionsProvider), isFalse);
+      expect(archivedContainer.read(canManageStructureProvider), isFalse);
+
+      // Başka bir haneden ayrılırken aktif hane korunur
+      expect(
+        HouseholdRepository.resolveActiveHouseholdAfterLeave(
+          currentActiveHouseholdId: 'h_active',
+          leavingHouseholdId: 'h_other',
+          remainingActiveHouseholdIds: const <String>['h_active'],
+        ),
+        'h_active',
+      );
+      // Aktif haneden ayrılırken kalan başka haneye geçer; yoksa null döner
+      expect(
+        HouseholdRepository.resolveActiveHouseholdAfterLeave(
+          currentActiveHouseholdId: 'h_active',
+          leavingHouseholdId: 'h_active',
+          remainingActiveHouseholdIds: const <String>['h_second'],
+        ),
+        'h_second',
+      );
+      expect(
+        HouseholdRepository.resolveActiveHouseholdAfterLeave(
+          currentActiveHouseholdId: 'h_active',
+          leavingHouseholdId: 'h_active',
+          remainingActiveHouseholdIds: const <String>[],
+        ),
+        isNull,
       );
     });
   });

@@ -31,6 +31,7 @@ class DashboardScreen extends ConsumerWidget {
     final hideBalances = ref.watch(hideBalancesProvider);
     final canWriteTx = ref.watch(canWriteTransactionsProvider);
     final isViewer = ref.watch(isViewerProvider);
+    final isArchived = ref.watch(isArchivedHouseholdProvider);
 
     final categoriesMap = <String, CategoryModel>{
       for (final c in categoriesAsync.value ?? const <CategoryModel>[]) c.id: c,
@@ -85,6 +86,19 @@ class DashboardScreen extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 92),
             children: <Widget>[
+              if (isArchived) ...<Widget>[
+                Card(
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest,
+                  child: const ListTile(
+                    leading: Icon(Icons.archive_outlined),
+                    title: Text('Çalışma Alanı Arşivlendi'),
+                    subtitle: Text(
+                      'Bu alan salt okunur durumdadır; yeni işlem, fatura veya hedef eklenemez.',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               // Gradient Hero Bakiye Kartı
               Container(
                 decoration: BoxDecoration(

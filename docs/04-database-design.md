@@ -59,7 +59,7 @@ Bireysel ve ortak/aile bütçe çalışma alanlarını temsil eder.
 | `createdAt` | `timestamp` | Evet | Oluşturulma zamanı |
 | `updatedAt` | `timestamp` | Evet | Son güncelleme zamanı |
 
-- **CRUD İzinleri:** Üye olanlar okuyabilir; oturum açmış kullanıcı oluşturabilir (`ownerId == auth.uid`); güncelleme/silme yalnızca `owner` veya `admin`.
+- **CRUD İzinleri:** Aktif üyeler ve global `admin` (özet listesi için) okuyabilir; oturum açmış (global `admin` olmayan) kullanıcı oluşturabilir (`ownerId == auth.uid`); güncelleme (`ownerId` değişmez, `isArchived` ile arşivleme dahil) yalnızca hane `owner` rolü; fiziksel silme (`delete: false`) veri bütünlüğü nedeniyle kapalıdır.
 - **Bileşik İndeks:** `ownerId ASC, isArchived ASC, createdAt DESC`.
 
 ---
@@ -77,7 +77,7 @@ Kullanıcılar ile `households` arasındaki çoka-çok (N:M) ilişkiyi ve çalı
 | `invitedBy` | `string?` | Hayır | FK -> `users.uid` |
 | `joinedAt` | `timestamp` | Evet | Katılım zamanı |
 
-- **CRUD İzinleri:** Aynı `householdId` aktif üyeleri okuyabilir; üye ekleme, rol değiştirme ve çıkarma yalnızca o alanın `owner` rolü veya sistem `admin`i tarafından yapılabilir. Yeni çalışma alanı kurucusu (`households.ownerId == auth.uid`) dışındaki üye eklemelerinde ve rol güncellemelerinde yalnızca `member` veya `viewer` rolleri atanabilir (`owner` rolü atanamaz). `member` ve `viewer` rolleri kendi üyeliklerinden ayrılabilir (`delete`).
+- **CRUD İzinleri:** Aynı `householdId` aktif üyeleri ve global `admin` okuyabilir; üye ekleme (`member`/`viewer`), rol değiştirme ve çıkarma yalnızca o alanın `owner` rolü tarafından yapılabilir (global `admin` hane üyesi ekleyemez/düzenleyemez). Yeni çalışma alanı kurucusu (`households.ownerId == auth.uid`) dışındaki üye eklemelerinde ve rol güncellemelerinde yalnızca `member` veya `viewer` rolleri atanabilir (`owner` rolü atanamaz ve `owner` üyelik kaydı doğrudan silinemez). `member` ve `viewer` rolleri kendi üyeliklerinden ayrılabilir (`delete`).
 - **Bileşik İndeks:** `userId ASC, status ASC, joinedAt DESC` (Kullanıcının aktif alanlarını listelemek için); `householdId ASC, role ASC`.
 
 ---
@@ -140,7 +140,7 @@ Tüm gelir, gider ve hesaplar arası transfer işlemlerini tutar.
 | `title` | `string` | Evet | Kısa işlem başlığı |
 | `note` | `string?` | Hayır | Açıklama / detay notu |
 | `transactionDate` | `timestamp` | Evet | İşlemin gerçekleştiği tarih |
-| `approvalStatus` | `string` | Evet | `approved`, `pending`, `rejected` |
+| `approvalStatus` | `string` | Evet | `approved`, `pending`, `rejected`, `cancelled` |
 | `recurringRuleId` | `string?` | Hayır | FK -> `recurring_rules.id` (Otomatik üretildiyse) |
 | `idempotencyKey` | `string?` | Hayır | Tekrarlayan kural mükerrer kayıt önleme anahtarı |
 | `createdBy` | `string` | Evet | FK -> `users.uid` |
@@ -274,14 +274,14 @@ Ortak bütçelerde onay eşiği üzerindeki harcamalar için onay taleplerini tu
 | `transactionId` | `string` | Evet | FK -> `transactions.id` |
 | `requestedBy` | `string` | Evet | FK -> `users.uid` |
 | `amountMinor` | `int` | Evet | Talep edilen tutar |
-| `status` | `string` | Evet | `pending`, `approved`, `rejected` |
+| `status` | `string` | Evet | `pending`, `approved`, `rejected`, `cancelled` |
 | `reviewedBy` | `string?` | Hayır | FK -> `users.uid` |
 | `reviewNote` | `string?` | Hayır | Onay/ret açıklaması |
 | `createdAt` | `timestamp` | Evet | Talep tarihi |
 | `reviewedAt` | `timestamp?` | Hayır | Karar tarihi |
 
-- **CRUD İzinleri:** Tüm aktif üyeler okuyabilir; talep oluşturma `member`, `owner`, `admin`; karar güncelleme (`approved`/`rejected`) yalnızca `owner` ve `admin`.
-- **Bileşik İndeks:** `householdId ASC, status ASC, createdAt DESC`.
+- **CRUD İzinleri:** Okuma yalnızca hane `owner` rolü ve talebi oluşturan `member` (`requestedBy == auth.uid`); talep oluşturma hane `owner` ve `member`; onay/ret kararı (`approved`/`rejected`) yalnızca hane `owner`; talep sahibi `member` yalnızca kendi `pending` talebini `cancelled` durumuna çekebilir (global `admin` özel finansal kayıtlara erişemez).
+- **Bileşik İndeks:** `householdId ASC, createdAt DESC`, `householdId ASC, requestedBy ASC, createdAt DESC`, `householdId ASC, status ASC, createdAt DESC`.
 
 ---
 
@@ -300,7 +300,7 @@ Uygulama içi bildirimleri (bütçe aşımı, yaklaşan fatura, onay durumu) tut
 | `relatedEntityId` | `string?` | Hayır | İlgili kayıt ID'si |
 | `createdAt` | `timestamp` | Evet | Oluşturulma zamanı |
 
-- **CRUD İzinleri:** Yalnızca hedef kullanıcı (`userId == auth.uid`) okuyabilir ve `isRead` alanını güncelleyebilir. Oluşturma çalışma alanı üyeleri veya sistem tarafından yapılır.
+- **CRUD İzinleri:** Yalnızca hedef kullanıcı (`userId == auth.uid`) okuyabilir, `isRead` alanını güncelleyebilir ve silebilir (global `admin` başka kullanıcıların bildirimlerini okuyamaz). Oluşturma (`householdId != null` şartıyla) kullanıcının kendi `userId`'si için (`owner`/`member`) veya onay/ret kararı sonrasında hane `owner` rolü tarafından ilgili hanenin aktif üyesi adına (`approval_update`, `approval_approved`, `approval_rejected`) yapılabilir (`viewer` bildirim oluşturamaz).
 - **Bileşik İndeks:** `userId ASC, isRead ASC, createdAt DESC`.
 
 ---
@@ -320,8 +320,8 @@ Kritik finansal ve yönetimsel işlemlerin değiştirilemez denetim kayıtların
 | `metadata` | `map?` | Hayır | Eski/yeni değer özeti (ör. tutar farkı) |
 | `createdAt` | `timestamp` | Evet | Olay zamanı |
 
-- **CRUD İzinleri:** Okuma yalnızca `owner` ve `admin`. Oluşturma yalnızca ekleme (append-only, `actorId == auth.uid`); güncelleme ve silme kesinlikle yasaktır (`update: false, delete: false`).
-- **Bileşik İndeks:** `householdId ASC, createdAt DESC`; `householdId ASC, entityType ASC, createdAt DESC`.
+- **CRUD İzinleri:** Hane `owner` rolü kendi hanesinin tüm olaylarını, global `admin` ise yalnızca sistem/yönetişim olaylarını (`roles`, `users`, `households`, `household_members`) okuyabilir. Oluşturma yalnızca ekleme (`append-only`, `actorId == auth.uid`, `entityType` ve `action` beyaz listeli; Spark plan gereği istemci `runTransaction`/`WriteBatch` içinden yazılır); güncelleme ve silme kesinlikle yasaktır (`update: false, delete: false`). Arşivlenmiş hanelerde (`isArchived == true`) finansal koleksiyonlara ve üye eklemeye yazma kapalıdır.
+- **Bileşik İndeks:** `entityType ASC, createdAt DESC`; `householdId ASC, createdAt DESC`; `householdId ASC, entityType ASC, createdAt DESC`.
 
 ---
 

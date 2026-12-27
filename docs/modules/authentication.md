@@ -17,7 +17,7 @@ Kullanıcıların Firebase Authentication (E-posta/Şifre) ile güvenli bir şek
 ## 3. İş Kuralları
 1. **Atomik İlk Kurulum (`WriteBatch`):** `AuthRepository.register` metodu FirebaseAuth kullanıcısı oluşturulduktan sonra 5 koleksiyona (`users`, `app_settings`, `households`, `household_members`, `audit_logs`) tek bir `WriteBatch` ile atomik yazım yapar.
 2. **Doküman ID Standardı:** `household_members` doküman ID'si `{householdId}_{userId}` formatındadır; `firestore.rules` içindeki `memberDocPath` doğrulamasıyla birebir uyumludur.
-3. **Oturum Koruyucusu (Route Guard):** `appRouterProvider`, `authStateProvider` akışını dinler; oturumsuz kullanıcıyı `/login` rotasına, oturumlu kullanıcıyı `/dashboard` (`HomeShellPlaceholderScreen`) rotasına otomatik yönlendirir.
+3. **Oturum Koruyucusu (Route Guard):** `appRouterProvider`, `authStateProvider` akışını dinler; oturumsuz kullanıcıyı `/login` rotasına, oturumlu kullanıcıyı `/dashboard` (`MainShellScreen`) rotasına otomatik yönlendirir.
 4. **Sahte Veri Yoktur:** Firebase başlatılamazsa uygulama çökmez; `ErrorView` ile gerçek başlatma hatası gösterilir.
 
 ---

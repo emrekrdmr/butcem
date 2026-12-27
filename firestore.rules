@@ -21,25 +21,31 @@ service cloud.firestore {
 
     function isHouseholdMember(householdId) {
       return isSignedIn() &&
+        !isGlobalAdmin() &&
         exists(memberDocPath(householdId)) &&
         get(memberDocPath(householdId)).data.status == 'active';
     }
 
     function hasHouseholdRole(householdId, allowedRoles) {
-      return (
-        isSignedIn() &&
+      return isSignedIn() &&
+        !isGlobalAdmin() &&
         exists(memberDocPath(householdId)) &&
         get(memberDocPath(householdId)).data.status == 'active' &&
-        get(memberDocPath(householdId)).data.role in allowedRoles
-      ) || isGlobalAdmin();
+        get(memberDocPath(householdId)).data.role in allowedRoles;
     }
 
+    // Finansal koleksiyonlar için saf çalışma alanı sahipliği (yalnızca 'owner')
     function isOwnerOrAdmin(householdId) {
-      return hasHouseholdRole(householdId, ['owner', 'admin']);
+      return hasHouseholdRole(householdId, ['owner']);
+    }
+
+    // Sistem ve yönetişim koleksiyonları (households, household_members, audit_logs)
+    function isGovernanceOwnerOrAdmin(householdId) {
+      return isOwnerOrAdmin(householdId) || isGlobalAdmin();
     }
 
     function canWriteMemberContent(householdId) {
-      return hasHouseholdRole(householdId, ['owner', 'admin', 'member']);
+      return hasHouseholdRole(householdId, ['owner', 'member']);
     }
 
     function isHouseholdMemberAfter(householdId) {
@@ -49,10 +55,8 @@ service cloud.firestore {
     }
 
     function canWriteMemberContentAfter(householdId) {
-      return (
-        isHouseholdMemberAfter(householdId) &&
-        getAfter(memberDocPath(householdId)).data.role in ['owner', 'admin', 'member']
-      ) || isGlobalAdmin();
+      return isHouseholdMemberAfter(householdId) &&
+        getAfter(memberDocPath(householdId)).data.role in ['owner', 'member'];
     }
 
     function householdUnchanged() {
@@ -63,17 +67,25 @@ service cloud.firestore {
       return value is int && value > 0;
     }
 
+    function isHouseholdNotArchived(householdId) {
+      return get(/databases/$(database)/documents/households/$(householdId)).data.isArchived != true;
+    }
+
+    function exceedsApprovalThreshold(householdId, amountMinor) {
+      return get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0) != null &&
+        get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0) > 0 &&
+        amountMinor > get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0);
+    }
+
     function withinMemberApprovalThreshold(householdId, txType, amountMinor, approvalStatus) {
       return approvalStatus == 'pending' ||
         approvalStatus == 'cancelled' ||
         txType != 'expense' ||
-        get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0) == null ||
-        get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0) <= 0 ||
-        amountMinor <= get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0);
+        !exceedsApprovalThreshold(householdId, amountMinor);
     }
 
     // -------------------------------------------------------------------------
-    // 1. users
+    // 1. users (Sistem / Kimlik)
     // -------------------------------------------------------------------------
     match /users/{userId} {
       allow get: if isSignedIn() && (request.auth.uid == userId || isGlobalAdmin());
@@ -86,14 +98,23 @@ service cloud.firestore {
       allow update: if isSignedIn() && (
         (request.auth.uid == userId &&
          request.resource.data.uid == resource.data.uid &&
-         request.resource.data.globalRole == resource.data.globalRole) ||
-        isGlobalAdmin()
+         request.resource.data.email == resource.data.email &&
+         request.resource.data.globalRole == resource.data.globalRole &&
+         request.resource.data.createdAt == resource.data.createdAt &&
+         (request.resource.data.activeHouseholdId == resource.data.activeHouseholdId ||
+          request.resource.data.activeHouseholdId == null ||
+          (exists(/databases/$(database)/documents/household_members/$(request.resource.data.activeHouseholdId + '_' + userId)) &&
+           get(/databases/$(database)/documents/household_members/$(request.resource.data.activeHouseholdId + '_' + userId)).data.status == 'active'))) ||
+        (isGlobalAdmin() &&
+         request.resource.data.uid == resource.data.uid &&
+         request.resource.data.email == resource.data.email &&
+         request.resource.data.createdAt == resource.data.createdAt)
       );
       allow delete: if false;
     }
 
     // -------------------------------------------------------------------------
-    // 2. roles
+    // 2. roles (Sistem Metadata Kataloğu)
     // -------------------------------------------------------------------------
     match /roles/{roleId} {
       allow read: if isSignedIn();
@@ -101,13 +122,17 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // 3. households
+    // 3. households (Sistem / Çalışma Alanı Yönetimi — Fiziksel silme kapalı)
     // -------------------------------------------------------------------------
     match /households/{householdId} {
       allow read: if isGlobalAdmin() || isHouseholdMember(householdId);
       allow create: if isSignedIn() &&
+        !isGlobalAdmin() &&
         request.resource.data.ownerId == request.auth.uid;
-      allow update, delete: if isOwnerOrAdmin(householdId);
+      allow update: if isOwnerOrAdmin(householdId) &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name', 'currency', 'approvalThresholdMinor', 'isArchived', 'updatedAt']);
+      allow delete: if false;
     }
 
     // -------------------------------------------------------------------------
@@ -126,69 +151,76 @@ service cloud.firestore {
 
       // Yeni çalışma alanı kurucusu yalnızca kendi owner kaydını oluşturabilir;
       // diğer üye eklemelerinde yalnızca 'member' veya 'viewer' atanabilir.
-      // Doküman ID'sinin {householdId}_{userId} formatında olması zorunludur.
+      // Global admin hane üyesi ekleyemez ve kendi UID'sini ekleyemez.
       allow create: if isSignedIn() &&
+        !isGlobalAdmin() &&
         memberId == request.resource.data.householdId + '_' + request.resource.data.userId && (
         (isOwnerOrAdmin(request.resource.data.householdId) &&
+         isHouseholdNotArchived(request.resource.data.householdId) &&
          request.resource.data.role in ['member', 'viewer']) ||
         (request.resource.data.userId == request.auth.uid &&
          request.resource.data.role == 'owner' &&
          existsAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)) &&
-         getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.ownerId == request.auth.uid)
+         getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.ownerId == request.auth.uid &&
+         getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.isArchived != true)
       );
 
       allow update: if isOwnerOrAdmin(resource.data.householdId) &&
         householdUnchanged() &&
-        (resource.data.role == 'owner' || request.resource.data.role in ['member', 'viewer']);
+        request.resource.data.userId == resource.data.userId &&
+        resource.data.role != 'owner' &&
+        request.resource.data.role in ['member', 'viewer'];
 
-      // Owner/admin çıkarabilir veya üye kendi isteğiyle ayrılabilir (owner kendini silmeden devretmeli)
-      allow delete: if isOwnerOrAdmin(resource.data.householdId) ||
-        (isSignedIn() &&
-         resource.data.userId == request.auth.uid &&
-         resource.data.role != 'owner');
+      // Owner üyelik kaydı doğrudan silinemez; üye çıkarılabilir veya kendi isteğiyle ayrılabilir
+      allow delete: if resource.data.role != 'owner' && (
+        isOwnerOrAdmin(resource.data.householdId) ||
+        (isSignedIn() && resource.data.userId == request.auth.uid)
+      );
     }
 
     // -------------------------------------------------------------------------
-    // 5. accounts
+    // 5. accounts (Özel Finansal Kayıt — Global Admin izole)
     // -------------------------------------------------------------------------
     match /accounts/{accountId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
-      allow create: if isOwnerOrAdmin(request.resource.data.householdId);
+      allow read: if isHouseholdMember(resource.data.householdId);
+      allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isHouseholdNotArchived(request.resource.data.householdId);
       // Member işlem veya hedef katkısı sırasında atomik bakiye güncellemesi yapabilir; yapısal alanları değiştiremez
-      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+      allow update: if isHouseholdNotArchived(resource.data.householdId) && (
+        (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
         (canWriteMemberContent(resource.data.householdId) &&
          householdUnchanged() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balanceMinor', 'updatedAt']));
-      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['balanceMinor', 'updatedAt']))
+      );
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId);
     }
 
     // -------------------------------------------------------------------------
-    // 6. categories
+    // 6. categories (Özel Finansal Kayıt — Global Admin izole)
     // -------------------------------------------------------------------------
     match /categories/{categoryId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
-      allow create: if isOwnerOrAdmin(request.resource.data.householdId);
-      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
-        (hasHouseholdRole(resource.data.householdId, ['member']) &&
-         householdUnchanged() &&
-         resource.data.requestedBy == request.auth.uid &&
-         resource.data.status == 'pending' &&
-         request.resource.data.status == 'cancelled' &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'reviewedAt']));
-      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+      allow read: if isHouseholdMember(resource.data.householdId);
+      allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isHouseholdNotArchived(request.resource.data.householdId);
+      allow update: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId) &&
+        householdUnchanged();
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId);
     }
 
     // -------------------------------------------------------------------------
-    // 7. transactions
+    // 7. transactions (Özel Finansal Kayıt — Global Admin izole)
     // -------------------------------------------------------------------------
     match /transactions/{transactionId} {
       allow get: if isSignedIn() && (
         resource == null ||
-        isGlobalAdmin() ||
         isHouseholdMember(resource.data.householdId)
       );
-      allow list: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
-      allow create: if request.resource.data.createdBy == request.auth.uid &&
+      allow list: if isHouseholdMember(resource.data.householdId);
+      allow create: if isHouseholdNotArchived(request.resource.data.householdId) &&
+        request.resource.data.createdBy == request.auth.uid &&
         isPositiveInt(request.resource.data.amountMinor) &&
         request.resource.data.approvalStatus != 'cancelled' && (
           isOwnerOrAdmin(request.resource.data.householdId) ||
@@ -201,146 +233,185 @@ service cloud.firestore {
            ))
         );
       allow update: if householdUnchanged() &&
+        isHouseholdNotArchived(resource.data.householdId) &&
         isPositiveInt(request.resource.data.amountMinor) && (
           isOwnerOrAdmin(resource.data.householdId) ||
           (hasHouseholdRole(resource.data.householdId, ['member']) &&
-           resource.data.createdBy == request.auth.uid &&
-           (
-             request.resource.data.approvalStatus == resource.data.approvalStatus ||
+           resource.data.createdBy == request.auth.uid && (
+             (resource.data.approvalStatus == 'approved' &&
+              request.resource.data.approvalStatus == resource.data.approvalStatus &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'type', 'amountMinor', 'accountId', 'toAccountId', 'categoryId', 'transactionDate', 'date', 'note', 'updatedAt']) &&
+              (request.resource.data.type != 'expense' ||
+               !exceedsApprovalThreshold(resource.data.householdId, request.resource.data.amountMinor))) ||
              (resource.data.approvalStatus == 'pending' &&
               request.resource.data.approvalStatus == 'cancelled' &&
               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approvalStatus', 'updatedAt']))
-           ) &&
-           withinMemberApprovalThreshold(
-             resource.data.householdId,
-             request.resource.data.type,
-             request.resource.data.amountMinor,
-             request.resource.data.approvalStatus
            ))
         );
-      allow delete: if isOwnerOrAdmin(resource.data.householdId) ||
+      allow delete: if isHouseholdNotArchived(resource.data.householdId) && (
+        isOwnerOrAdmin(resource.data.householdId) ||
         (hasHouseholdRole(resource.data.householdId, ['member']) &&
-         resource.data.createdBy == request.auth.uid);
+         resource.data.createdBy == request.auth.uid &&
+         resource.data.approvalStatus == 'approved')
+      );
     }
 
     // -------------------------------------------------------------------------
-    // 8. budgets
+    // 8. budgets (Özel Finansal Kayıt — Global Admin izole)
     // -------------------------------------------------------------------------
     match /budgets/{budgetId} {
       allow get: if isSignedIn() && (
         resource == null ||
-        isGlobalAdmin() ||
         isHouseholdMember(resource.data.householdId)
       );
-      allow list: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow list: if isHouseholdMember(resource.data.householdId);
       allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isHouseholdNotArchived(request.resource.data.householdId) &&
         isPositiveInt(request.resource.data.limitMinor);
       // Member işlem eklerken sadece spentMinor ve updatedAt alanlarını atomik güncelleyebilir
-      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+      allow update: if isHouseholdNotArchived(resource.data.householdId) && (
+        (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
         (canWriteMemberContent(resource.data.householdId) &&
          householdUnchanged() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spentMinor', 'updatedAt']));
-      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['spentMinor', 'updatedAt']))
+      );
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId);
     }
 
     // -------------------------------------------------------------------------
-    // 9. recurring_rules
+    // 9. recurring_rules (Yalnızca Alan Sahibi — Global Admin ve Member yazamaz)
     // -------------------------------------------------------------------------
     match /recurring_rules/{ruleId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow read: if isHouseholdMember(resource.data.householdId);
       allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isHouseholdNotArchived(request.resource.data.householdId) &&
         isPositiveInt(request.resource.data.amountMinor);
-      // Uygulama açılışında Spark plan senkronizasyonu için member sadece lastRunAt/nextRunAt güncelleyebilir
-      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
-        (canWriteMemberContent(resource.data.householdId) &&
-         householdUnchanged() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastRunAt', 'nextRunAt']));
-      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+      allow update: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId) &&
+        householdUnchanged();
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId);
     }
 
     // -------------------------------------------------------------------------
-    // 10. bills
+    // 10. bills (Özel Finansal Kayıt — Global Admin izole)
     // -------------------------------------------------------------------------
     match /bills/{billId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow read: if isHouseholdMember(resource.data.householdId);
       allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isHouseholdNotArchived(request.resource.data.householdId) &&
         isPositiveInt(request.resource.data.amountMinor);
-      // Member fatura ödeme işaretlemesi yapabilir
-      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+      // Member fatura ödeme işaretlemesi yapabilir (paid durumunda bağlı gider işlemi birebir doğrulanır)
+      allow update: if isHouseholdNotArchived(resource.data.householdId) && (
+        (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
         (canWriteMemberContent(resource.data.householdId) &&
          householdUnchanged() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAt', 'linkedTransactionId', 'accountId']));
-      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+         resource.data.status in ['unpaid', 'overdue'] &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAt', 'linkedTransactionId', 'accountId']) && (
+           (request.resource.data.status == 'paid' &&
+            request.resource.data.linkedTransactionId != null &&
+            request.resource.data.paidAt != null &&
+            existsAfter(/databases/$(database)/documents/transactions/$(request.resource.data.linkedTransactionId)) &&
+            getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.linkedTransactionId)).data.householdId == resource.data.householdId &&
+            getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.linkedTransactionId)).data.type == 'expense' &&
+            getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.linkedTransactionId)).data.amountMinor == resource.data.amountMinor &&
+            getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.linkedTransactionId)).data.accountId == request.resource.data.accountId &&
+            getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.linkedTransactionId)).data.approvalStatus == 'approved') ||
+           (request.resource.data.status == 'overdue')
+         ))
+      );
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId);
     }
 
     // -------------------------------------------------------------------------
-    // 11. savings_goals
+    // 11. savings_goals (Özel Finansal Kayıt — Global Admin izole)
     // -------------------------------------------------------------------------
     match /savings_goals/{goalId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow read: if isHouseholdMember(resource.data.householdId);
       allow create: if isOwnerOrAdmin(request.resource.data.householdId) &&
+        isHouseholdNotArchived(request.resource.data.householdId) &&
         isPositiveInt(request.resource.data.targetAmountMinor);
       // Member katkı eklerken sadece currentAmountMinor, status ve updatedAt güncelleyebilir
-      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+      allow update: if isHouseholdNotArchived(resource.data.householdId) && (
+        (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
         (canWriteMemberContent(resource.data.householdId) &&
          householdUnchanged() &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentAmountMinor', 'status', 'updatedAt']));
-      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['currentAmountMinor', 'status', 'updatedAt']))
+      );
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId);
     }
 
     // -------------------------------------------------------------------------
-    // 12. goal_contributions
+    // 12. goal_contributions (Özel Finansal Kayıt — Global Admin izole)
     // -------------------------------------------------------------------------
     match /goal_contributions/{contributionId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
+      allow read: if isHouseholdMember(resource.data.householdId);
       allow create: if canWriteMemberContent(request.resource.data.householdId) &&
+        isHouseholdNotArchived(request.resource.data.householdId) &&
         request.resource.data.contributedBy == request.auth.uid &&
-        isPositiveInt(request.resource.data.amountMinor);
-      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
-        (hasHouseholdRole(resource.data.householdId, ['member']) &&
-         householdUnchanged() &&
-         resource.data.requestedBy == request.auth.uid &&
-         resource.data.status == 'pending' &&
-         request.resource.data.status == 'cancelled' &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'reviewedAt']));
-      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+        isPositiveInt(request.resource.data.amountMinor) &&
+        exists(/databases/$(database)/documents/savings_goals/$(request.resource.data.goalId)) &&
+        get(/databases/$(database)/documents/savings_goals/$(request.resource.data.goalId)).data.householdId == request.resource.data.householdId &&
+        exists(/databases/$(database)/documents/accounts/$(request.resource.data.accountId)) &&
+        get(/databases/$(database)/documents/accounts/$(request.resource.data.accountId)).data.householdId == request.resource.data.householdId;
+      allow update: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId) &&
+        householdUnchanged();
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId);
     }
 
     // -------------------------------------------------------------------------
-    // 13. expense_approvals
+    // 13. expense_approvals (Özel Finansal Kayıt — Global Admin izole)
     // -------------------------------------------------------------------------
     match /expense_approvals/{approvalId} {
-      allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
-      allow create: if canWriteMemberContent(request.resource.data.householdId) &&
+      allow read: if isOwnerOrAdmin(resource.data.householdId) ||
+        (isHouseholdMember(resource.data.householdId) &&
+         resource.data.requestedBy == request.auth.uid);
+      allow create: if hasHouseholdRole(request.resource.data.householdId, ['member']) &&
+        isHouseholdNotArchived(request.resource.data.householdId) &&
         request.resource.data.requestedBy == request.auth.uid &&
         request.resource.data.status == 'pending' &&
-        isPositiveInt(request.resource.data.amountMinor);
-      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        isPositiveInt(request.resource.data.amountMinor) &&
+        existsAfter(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId)) &&
+        getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId)).data.householdId == request.resource.data.householdId &&
+        getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId)).data.createdBy == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId)).data.type == 'expense' &&
+        getAfter(/databases/$(database)/documents/transactions/$(request.resource.data.transactionId)).data.amountMinor == request.resource.data.amountMinor;
+      allow update: if isHouseholdNotArchived(resource.data.householdId) && (
+        (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
         (hasHouseholdRole(resource.data.householdId, ['member']) &&
          householdUnchanged() &&
          resource.data.requestedBy == request.auth.uid &&
          resource.data.status == 'pending' &&
          request.resource.data.status == 'cancelled' &&
-         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'reviewedAt']));
-      allow delete: if isOwnerOrAdmin(resource.data.householdId);
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'reviewedAt']))
+      );
+      allow delete: if isOwnerOrAdmin(resource.data.householdId) &&
+        isHouseholdNotArchived(resource.data.householdId);
     }
 
     // -------------------------------------------------------------------------
-    // 14. notifications
+    // 14. notifications (Kullanıcı Bildirimleri — Global Admin izole)
     // -------------------------------------------------------------------------
     match /notifications/{notificationId} {
       allow get: if isSignedIn() && (
         resource == null ||
-        resource.data.userId == request.auth.uid ||
-        isGlobalAdmin()
+        resource.data.userId == request.auth.uid
       );
-      allow list: if isSignedIn() && (
-        resource.data.userId == request.auth.uid ||
-        isGlobalAdmin()
-      );
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() &&
-        request.resource.data.householdId != null &&
-        canWriteMemberContent(request.resource.data.householdId);
+        request.resource.data.householdId != null && (
+          (request.resource.data.userId == request.auth.uid &&
+           canWriteMemberContent(request.resource.data.householdId)) ||
+          (isOwnerOrAdmin(request.resource.data.householdId) &&
+           request.resource.data.type in ['approval_update', 'approval_approved', 'approval_rejected'] &&
+           exists(/databases/$(database)/documents/household_members/$(request.resource.data.householdId + '_' + request.resource.data.userId)) &&
+           get(/databases/$(database)/documents/household_members/$(request.resource.data.householdId + '_' + request.resource.data.userId)).data.status == 'active')
+        );
       allow update: if isSignedIn() &&
         resource.data.userId == request.auth.uid &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']);
@@ -348,12 +419,33 @@ service cloud.firestore {
     }
 
     // -------------------------------------------------------------------------
-    // 15. audit_logs (Append-only: güncelleme ve silme kesinlikle yasak)
+    // 15. audit_logs (Sistem Denetimi — Append-only)
     // -------------------------------------------------------------------------
     match /audit_logs/{logId} {
-      allow read: if isOwnerOrAdmin(resource.data.householdId);
-      allow create: if canWriteMemberContentAfter(request.resource.data.householdId) &&
-        request.resource.data.actorId == request.auth.uid;
+      allow read: if isOwnerOrAdmin(resource.data.householdId) ||
+        (isGlobalAdmin() &&
+         resource.data.entityType in [
+           'roles', 'users', 'households', 'household_members',
+           'role', 'user', 'household', 'member'
+         ]);
+      allow create: if request.resource.data.actorId == request.auth.uid &&
+        request.resource.data.entityType in [
+          'transactions', 'accounts', 'categories', 'budgets', 'bills',
+          'recurring_rules', 'savings_goals', 'goal_contributions',
+          'expense_approvals', 'households', 'household_members', 'roles', 'users',
+          'transaction', 'account', 'category', 'budget', 'bill',
+          'recurring_rule', 'savings_goal', 'goal_contribution',
+          'expense_approval', 'household', 'member', 'role', 'user'
+        ] &&
+        request.resource.data.action in [
+          'CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'REJECT', 'ROLE_CHANGE',
+          'create', 'update', 'delete', 'approve', 'reject', 'cancel',
+          'pay', 'contribute', 'role_change'
+        ] && (
+          canWriteMemberContentAfter(request.resource.data.householdId) ||
+          (isGlobalAdmin() &&
+           request.resource.data.entityType in ['roles', 'users', 'role', 'user'])
+        );
       allow update, delete: if false;
     }
 

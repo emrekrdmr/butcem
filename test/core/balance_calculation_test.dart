@@ -155,5 +155,40 @@ void main() {
       expect(summary.monthlyNetMinor, 175000);
       expect(summary.recentTransactions.length, 4);
     });
+
+    test('recentTransactions yalnızca approved işlemleri içerir', () {
+      final txs = <TransactionModel>[
+        makeTx(
+          id: 't_ok',
+          type: TransactionType.expense,
+          amountMinor: 10000,
+        ).copyWith(approvalStatus: ApprovalStatus.approved),
+        makeTx(
+          id: 't_pending',
+          type: TransactionType.expense,
+          amountMinor: 60000,
+        ).copyWith(approvalStatus: ApprovalStatus.pending),
+        makeTx(
+          id: 't_cancelled',
+          type: TransactionType.expense,
+          amountMinor: 70000,
+        ).copyWith(approvalStatus: ApprovalStatus.cancelled),
+        makeTx(
+          id: 't_rejected',
+          type: TransactionType.expense,
+          amountMinor: 80000,
+        ).copyWith(approvalStatus: ApprovalStatus.rejected),
+      ];
+
+      final summary = DashboardSummary.compute(
+        accounts: const <AccountModel>[],
+        transactions: txs,
+        referenceMonth: now,
+      );
+
+      expect(summary.recentTransactions.map((t) => t.id).toList(), <String>[
+        't_ok',
+      ]);
+    });
   });
 }

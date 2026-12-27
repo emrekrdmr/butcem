@@ -127,11 +127,11 @@ class PlanningSyncController extends AsyncNotifier<PlanningSyncResult?> {
   Future<PlanningSyncResult?> syncNow() async {
     final householdId = ref.read(activeHouseholdIdProvider);
     final user = ref.read(authStateProvider).value;
+    final profile = ref.read(currentUserProfileProvider).value;
     final role = ref.read(activeMembershipRoleProvider);
-    if (householdId == null ||
-        user == null ||
-        role == null ||
-        role == HouseholdRole.viewer) {
+    final isGlobalAdmin = profile?.globalRole == GlobalUserRole.admin;
+    final isHouseholdOwner = !isGlobalAdmin && role == HouseholdRole.owner;
+    if (householdId == null || user == null || !isHouseholdOwner) {
       return null;
     }
 

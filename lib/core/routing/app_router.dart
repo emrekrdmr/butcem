@@ -72,7 +72,13 @@ final appRouterProvider =
     ref.listen(canManageStructureProvider, (_, __) {
       refreshNotifier.refresh();
     });
+    ref.listen(canAccessAdminAuditProvider, (_, __) {
+      refreshNotifier.refresh();
+    });
     ref.listen(isViewerProvider, (_, __) {
+      refreshNotifier.refresh();
+    });
+    ref.listen(isGlobalAdminProvider, (_, __) {
       refreshNotifier.refresh();
     });
   }
@@ -106,6 +112,22 @@ final appRouterProvider =
         return AppRoutes.dashboard;
       }
 
+      // Global admin finansal ve çalışma alanı içi rotalara giremez (yalnızca sistem/yönetişim)
+      final isGlobalAdmin = ref.read(isGlobalAdminProvider);
+      if (isGlobalAdmin &&
+          (location == AppRoutes.transactionForm ||
+              location.startsWith('/transactions/') ||
+              location == AppRoutes.accounts ||
+              location == AppRoutes.categories ||
+              location == AppRoutes.budgets ||
+              location == AppRoutes.recurringBills ||
+              location == AppRoutes.savingsGoals ||
+              location == AppRoutes.approvals ||
+              location == AppRoutes.reports ||
+              location == AppRoutes.households)) {
+        return '${AppRoutes.dashboard}?denied=1';
+      }
+
       // Rol koruyucusu: viewer için yasaklı rotalar yetki uyarısıyla Dashboard'a yönlendirilir
       final isViewer = ref.read(isViewerProvider);
       if (isViewer &&
@@ -123,9 +145,9 @@ final appRouterProvider =
         return '${AppRoutes.dashboard}?denied=1';
       }
 
-      // Denetim kayıtları yalnızca owner veya admin tarafından açılabilir
+      // Denetim kayıtları yalnızca owner veya global admin tarafından açılabilir
       if (location == AppRoutes.auditLogs &&
-          !ref.read(canManageStructureProvider)) {
+          !ref.read(canAccessAdminAuditProvider)) {
         return '${AppRoutes.dashboard}?denied=1';
       }
 
