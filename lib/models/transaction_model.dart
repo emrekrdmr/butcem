@@ -23,7 +23,8 @@ enum TransactionType {
 enum ApprovalStatus {
   approved('approved'),
   pending('pending'),
-  rejected('rejected');
+  rejected('rejected'),
+  cancelled('cancelled');
 
   const ApprovalStatus(this.value);
   final String value;
@@ -32,6 +33,7 @@ enum ApprovalStatus {
     return switch (value) {
       'pending' => ApprovalStatus.pending,
       'rejected' => ApprovalStatus.rejected,
+      'cancelled' => ApprovalStatus.cancelled,
       _ => ApprovalStatus.approved,
     };
   }

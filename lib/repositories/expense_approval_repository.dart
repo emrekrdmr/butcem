@@ -238,4 +238,79 @@ class ExpenseApprovalRepository {
       );
     });
   }
+
+  /// Talebi oluşturan `member` kullanıcısının henüz sonuçlanmamış (`pending`)
+  /// onay talebini iptal etmesini sağlar (bakiye ve bütçe etkilenmez).
+  Future<void> cancelApproval({
+    required ExpenseApprovalModel approval,
+    required String actorId,
+  }) async {
+    if (approval.status != ApprovalStatus.pending) {
+      throw const ValidationException('Yalnızca bekleyen talepler iptal edilebilir.');
+    }
+    if (approval.requestedBy != actorId) {
+      throw const PermissionException(
+        'Yalnızca kendi oluşturduğunuz onay talebini iptal edebilirsiniz.',
+      );
+    }
+
+    final now = DateTime.now();
+    final approvalRef = _firestoreService.doc(
+      FirestoreCollections.expenseApprovals,
+      approval.id,
+    );
+    final txRef = _firestoreService.doc(
+      FirestoreCollections.transactions,
+      approval.transactionId,
+    );
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    await _firestoreService.runTransaction((transaction) async {
+      final approvalSnap = await transaction.get(approvalRef);
+      if (!approvalSnap.exists || approvalSnap.data() == null) {
+        throw const NotFoundException('Onay talebi bulunamadı.');
+      }
+      final latest =
+          ExpenseApprovalModel.fromMap(approvalSnap.data()!, approval.id);
+      if (latest.status != ApprovalStatus.pending) {
+        throw const ValidationException('Bu talep zaten sonuçlandırılmış.');
+      }
+      if (latest.requestedBy != actorId) {
+        throw const PermissionException(
+          'Yalnızca kendi oluşturduğunuz onay talebini iptal edebilirsiniz.',
+        );
+      }
+
+      transaction.update(approvalRef, <String, dynamic>{
+        'status': ApprovalStatus.cancelled.value,
+        'reviewedBy': actorId,
+        'reviewNote': 'Talep sahibi tarafından iptal edildi.',
+        'reviewedAt': FirestoreConverters.toTimestamp(now),
+      });
+
+      transaction.update(txRef, <String, dynamic>{
+        'approvalStatus': ApprovalStatus.cancelled.value,
+        'updatedAt': FirestoreConverters.toTimestamp(now),
+      });
+
+      transaction.set(
+        auditRef,
+        AuditLogModel(
+          id: auditRef.id,
+          householdId: latest.householdId,
+          actorId: actorId,
+          action: AuditAction.update,
+          entityType: FirestoreCollections.expenseApprovals,
+          entityId: latest.id,
+          summary: 'Harcama onay talebi iptal edildi.',
+          metadata: <String, dynamic>{
+            'status': ApprovalStatus.cancelled.value,
+            'amountMinor': latest.amountMinor,
+          },
+          createdAt: now,
+        ).toMap(),
+      );
+    });
+  }
 }

@@ -1,4 +1,5 @@
 import '../core/constants/app_constants.dart';
+import '../core/errors/app_exception.dart';
 import '../models/models.dart';
 import '../services/firestore_service.dart';
 
@@ -135,11 +136,91 @@ class RoleAdminRepository {
   }
 
   /// Sistem yöneticisi (`admin`) tarafından bir rolün adını, açıklamasını ve
-  /// izin listesini günceller.
-  Future<void> updateRole(RoleModel role) async {
-    await _firestoreService
-        .doc(FirestoreCollections.roles, role.id)
-        .set(role.toMap());
+  /// izin listesini günceller ve `audit_logs` kaydı yazar.
+  Future<void> updateRole(
+    RoleModel role, {
+    required String actorId,
+    String? householdId,
+  }) async {
+    final now = DateTime.now();
+    final roleRef = _firestoreService.doc(FirestoreCollections.roles, role.id);
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    final batch = _firestoreService.batch()
+      ..set(roleRef, role.toMap())
+      ..set(
+        auditRef,
+        AuditLogModel(
+          id: auditRef.id,
+          householdId: householdId ?? 'system',
+          actorId: actorId,
+          action: AuditAction.roleChange,
+          entityType: FirestoreCollections.roles,
+          entityId: role.id,
+          summary: 'Sistem rol tanımı güncellendi: ${role.name} (${role.id})',
+          createdAt: now,
+        ).toMap(),
+      );
+    await _firestoreService.commitBatch(batch);
+  }
+
+  /// Sistem yöneticisi (`admin`) tarafından e-posta adresine göre kullanıcının
+  /// `users.globalRole` alanını (`admin` <-> `user`) günceller.
+  Future<void> updateUserGlobalRoleByEmail({
+    required String email,
+    required GlobalUserRole newRole,
+    required String actorUid,
+    String? householdId,
+  }) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty || !trimmed.contains('@')) {
+      throw const ValidationException('Lütfen geçerli bir e-posta adresi girin.');
+    }
+
+    final query = await _firestoreService
+        .collection(FirestoreCollections.users)
+        .where('email', isEqualTo: trimmed)
+        .limit(1)
+        .get();
+    if (query.docs.isEmpty) {
+      throw const NotFoundException(
+        'Bu e-posta adresiyle kayıtlı bir kullanıcı bulunamadı.',
+      );
+    }
+
+    final targetDoc = query.docs.first;
+    if (targetDoc.id == actorUid && newRole != GlobalUserRole.admin) {
+      throw const ValidationException(
+        'Kendi sistem yöneticisi (admin) yetkinizi kaldıramazsınız.',
+      );
+    }
+
+    final now = DateTime.now();
+    final auditRef =
+        _firestoreService.collection(FirestoreCollections.auditLogs).doc();
+
+    final batch = _firestoreService.batch()
+      ..update(
+        _firestoreService.doc(FirestoreCollections.users, targetDoc.id),
+        <String, dynamic>{'globalRole': newRole.value},
+      )
+      ..set(
+        auditRef,
+        AuditLogModel(
+          id: auditRef.id,
+          householdId: householdId ?? 'system',
+          actorId: actorUid,
+          action: AuditAction.roleChange,
+          entityType: FirestoreCollections.users,
+          entityId: targetDoc.id,
+          summary:
+              'Global rol güncellendi (${targetDoc.id}: ${newRole.value})',
+          metadata: <String, dynamic>{'globalRole': newRole.value},
+          createdAt: now,
+        ).toMap(),
+      );
+    await _firestoreService.commitBatch(batch);
   }
 
   /// Sistem yöneticisi (`admin`) için tüm çalışma alanlarının özetini ve

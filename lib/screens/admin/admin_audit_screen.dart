@@ -85,6 +85,8 @@ class AdminAuditScreen extends ConsumerWidget {
                           if (!(formKey.currentState?.validate() ?? false)) {
                             return;
                           }
+                          final user = ref.read(authStateProvider).value;
+                          if (user == null) return;
                           setDialogState(() => isSaving = true);
                           try {
                             final parsedPerms = permsCtrl.text
@@ -100,6 +102,9 @@ class AdminAuditScreen extends ConsumerWidget {
                                     description: descCtrl.text.trim(),
                                     permissions: parsedPerms,
                                   ),
+                                  actorId: user.uid,
+                                  householdId:
+                                      ref.read(activeHouseholdIdProvider),
                                 );
                             if (ctx.mounted) Navigator.of(ctx).pop();
                           } catch (e) {
@@ -116,6 +121,116 @@ class AdminAuditScreen extends ConsumerWidget {
                           }
                         },
                   child: const Text('Kaydet'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _showGlobalRoleDialog(
+    BuildContext context,
+    WidgetRef ref,
+  ) async {
+    final formKey = GlobalKey<FormState>();
+    final emailCtrl = TextEditingController();
+    var selectedRole = GlobalUserRole.admin;
+    var isSaving = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: const Text('Global Sistem Rolü Yönet'),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    TextFormField(
+                      controller: emailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      validator: Validators.email,
+                      decoration: const InputDecoration(
+                        labelText: 'Kullanıcı E-postası',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<GlobalUserRole>(
+                      value: selectedRole,
+                      decoration: const InputDecoration(
+                        labelText: 'Global Rol',
+                      ),
+                      items: const <DropdownMenuItem<GlobalUserRole>>[
+                        DropdownMenuItem<GlobalUserRole>(
+                          value: GlobalUserRole.admin,
+                          child: Text('Sistem Yöneticisi (admin)'),
+                        ),
+                        DropdownMenuItem<GlobalUserRole>(
+                          value: GlobalUserRole.user,
+                          child: Text('Standart Kullanıcı (user)'),
+                        ),
+                      ],
+                      onChanged: (val) {
+                        if (val != null) {
+                          setDialogState(() => selectedRole = val);
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: isSaving ? null : () => Navigator.of(ctx).pop(),
+                  child: const Text('Vazgeç'),
+                ),
+                FilledButton(
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          if (!(formKey.currentState?.validate() ?? false)) {
+                            return;
+                          }
+                          final user = ref.read(authStateProvider).value;
+                          if (user == null) return;
+                          setDialogState(() => isSaving = true);
+                          try {
+                            await ref
+                                .read(roleAdminRepositoryProvider)
+                                .updateUserGlobalRoleByEmail(
+                                  email: emailCtrl.text,
+                                  newRole: selectedRole,
+                                  actorUid: user.uid,
+                                  householdId:
+                                      ref.read(activeHouseholdIdProvider),
+                                );
+                            if (ctx.mounted) Navigator.of(ctx).pop();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Kullanıcı global rolü güncellendi.'),
+                                ),
+                              );
+                            }
+                          } catch (e) {
+                            if (ctx.mounted) {
+                              setDialogState(() => isSaving = false);
+                            }
+                            if (context.mounted) {
+                              final msg =
+                                  e is AppException ? e.message : e.toString();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(content: Text(msg)),
+                              );
+                            }
+                          }
+                        },
+                  child: const Text('Güncelle'),
                 ),
               ],
             );
@@ -182,6 +297,7 @@ class AdminAuditScreen extends ConsumerWidget {
             _RolesTab(
               rolesAsync: rolesAsync,
               onEditRole: (role) => _showEditRoleDialog(context, ref, role),
+              onManageGlobalAdmin: () => _showGlobalRoleDialog(context, ref),
               onSeedRoles: () async {
                 try {
                   await ref.read(roleAdminRepositoryProvider).seedDefaultRoles();
@@ -290,11 +406,13 @@ class _RolesTab extends StatelessWidget {
   const _RolesTab({
     required this.rolesAsync,
     required this.onEditRole,
+    required this.onManageGlobalAdmin,
     required this.onSeedRoles,
   });
 
   final AsyncValue<List<RoleModel>> rolesAsync;
   final ValueChanged<RoleModel> onEditRole;
+  final VoidCallback onManageGlobalAdmin;
   final VoidCallback onSeedRoles;
 
   @override
@@ -309,41 +427,55 @@ class _RolesTab extends StatelessWidget {
         loading: () => const LoadingView(),
         error: (e, _) => ErrorView(message: e.toString()),
         data: (roles) {
-          if (roles.isEmpty) {
-            return const EmptyStateView(
-              icon: Icons.badge_outlined,
-              title: 'Rol Tanımı Yok',
-              description:
-                  'Varsayılan 4 rolü (admin, owner, member, viewer) yükleyebilirsiniz.',
-            );
-          }
-          return ListView.separated(
+          return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
-            itemCount: roles.length,
-            separatorBuilder: (_, __) => const SizedBox(height: 8),
-            itemBuilder: (_, index) {
-              final role = roles[index];
-              return Card(
+            children: <Widget>[
+              Card(
                 child: ListTile(
-                  title: Text('${role.name} (${role.id})'),
-                  subtitle: Text(
-                    '${role.description}\nİzinler: ${role.permissions.join(', ')}',
+                  leading: const CircleAvatar(
+                    child: Icon(Icons.manage_accounts_outlined),
                   ),
-                  isThreeLine: true,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      Chip(label: Text('P:${role.priority}')),
-                      IconButton(
-                        tooltip: 'Rolü Düzenle',
-                        onPressed: () => onEditRole(role),
-                        icon: const Icon(Icons.edit_outlined),
-                      ),
-                    ],
+                  title: const Text('Global Sistem Yöneticisi (admin) Yönetimi'),
+                  subtitle: const Text(
+                    'E-posta ile kayıtlı kullanıcının globalRole yetkisini (admin / user) güncelleyin.',
                   ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: onManageGlobalAdmin,
                 ),
-              );
-            },
+              ),
+              const SizedBox(height: 12),
+              if (roles.isEmpty)
+                const EmptyStateView(
+                  icon: Icons.badge_outlined,
+                  title: 'Rol Tanımı Yok',
+                  description:
+                      'Varsayılan 4 rolü (admin, owner, member, viewer) yükleyebilirsiniz.',
+                )
+              else
+                for (final role in roles) ...<Widget>[
+                  Card(
+                    child: ListTile(
+                      title: Text('${role.name} (${role.id})'),
+                      subtitle: Text(
+                        '${role.description}\nİzinler: ${role.permissions.join(', ')}',
+                      ),
+                      isThreeLine: true,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Chip(label: Text('P:${role.priority}')),
+                          IconButton(
+                            tooltip: 'Rolü Düzenle',
+                            onPressed: () => onEditRole(role),
+                            icon: const Icon(Icons.edit_outlined),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
+            ],
           );
         },
       ),

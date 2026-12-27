@@ -19,6 +19,19 @@
 3. **Bütçe ve Hedef Disiplini:** Kategori bazlı aylık/dönemsel limitler belirleme, eşik aşımlarında uyarı üretme ve birikim hedeflerine (`savings_goals`) düzenli katkı (`goal_contributions`) takibi yapma.
 4. **Şeffaf Denetim İzi:** Ortak çalışma alanlarında yapılan kritik işlemlerin (bakiye düzeltme, onay, rol değişikliği, silme) `audit_logs` koleksiyonu üzerinden izlenebilmesi.
 
+### Sistem Kapsamı (Dahil / Hariç)
+
+| Kapsam Durumu | Özellik / Alan | Açıklama |
+| :--- | :--- | :--- |
+| **Kapsam Dahilinde** | Manuel Gelir / Gider / Transfer Takibi | Kullanıcıların nakit, banka, kredi kartı ve birikim hesapları arasında manuel işlem girmesi ve atomik bakiye takibi |
+| **Kapsam Dahilinde** | Çok Kullanıcılı Ortak Bütçe (`household`) | E-posta/UID ile üye daveti, çalışma alanı seçici, 4 rol (`admin`, `owner`, `member`, `viewer`) ve rol bazlı ekran/kural izolasyonu |
+| **Kapsam Dahilinde** | Harcama Onay Mekanizması | `approvalThresholdMinor` üzerindeki `member` giderlerinin `pending` talebe düşmesi; `owner` onay/reddi veya `member` `cancelled` iptali |
+| **Kapsam Dahilinde** | Bütçe, Fatura, Tekrarlayan Kural ve Hedefler | `%80`/`%100`/`%100+` dinamik bütçe uyarıları, fatura ödeme, birikim hedefi katkıları ve uygulama açılışında idempotent senkronizasyon |
+| **Kapsam Dahilinde** | Raporlama, Bildirimler ve Denetim Kayıtları | Dönem/kategori/6 aylık nakit akışı grafikleri, uygulama içi bildirim merkezi ve append-only `audit_logs` |
+| **Kapsam Dışında** | Gerçek Banka API / Open Banking Entegrasyonu | Banka hesaplarından otomatik ekstre çekme veya anlık bakiye senkronizasyonu yapılmaz |
+| **Kapsam Dışında** | Otomatik Para Transferi / Ödeme Altyapısı | Uygulama üzerinden gerçek para çekme, EFT/havale veya sanal POS ödemesi gerçekleştirilmez |
+| **Kapsam Dışında** | Sunucu Taraflı Arka Plan İşleri (Cloud Functions) | Spark plan sınırı nedeniyle sunucu cron job'ları ve sunucu tetiklemeli FCM push bildirimleri yer almaz |
+
 ---
 
 ## 3. Bireysel + Ortak Bütçe (`household`) Yaklaşımı

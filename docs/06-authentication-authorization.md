@@ -30,7 +30,7 @@ Bu doküman, **Bütçem** uygulamasının kimlik doğrulama akışını, 4 kulla
 | **Bills (Faturalar)** | C, R, U, D | C, R, U, D | R, U *(Ödendi işaretleme)* | Erişim Yok *(Route korumalı)* |
 | **Savings Goals** | C, R, U, D | C, R, U, D | R | R *(Salt okunur)* |
 | **Goal Contributions** | C, R, U, D | C, R, U, D | C, R | R *(Salt okunur)* |
-| **Expense Approvals** | R, U *(Onay/Ret)* | R, U *(Onay/Ret)* | C, R *(Sadece kendi talebi)* | Erişim Yok *(Route korumalı)* |
+| **Expense Approvals** | R, U *(Onay/Ret)* | R, U *(Onay/Ret)* | C, R, U *(Sadece kendi `pending` talebini `cancelled` yapabilir)* | Erişim Yok *(Route korumalı)* |
 | **Household & Members/Roles** | C, R, U, D | C, R, U, D *(Kendi alanı, üye eklemede member/viewer)* | R *(Ayrılabilir)* | Erişim Yok *(Route korumalı)* |
 | **Notifications** | R, U *(Kendi)* | R, U *(Kendi)* | R, U *(Kendi)* | R, U *(Kendi)* |
 | **Profile & Settings** | R, U *(Kendi)* | R, U *(Kendi)* | R, U *(Kendi)* | R, U *(Kendi)* |
@@ -88,6 +88,8 @@ function hasRole(householdId, allowedRoles) {
 4. **Kişisel Veri İzolasyonu:** `users/{userId}` ve `app_settings/{userId}` dokümanlarına yalnızca `request.auth.uid == userId` (veya okuma için `isGlobalAdmin()`) erişebilir.
 5. **Veri Tipi ve Değer Doğrulama:** `transactions` oluşturma ve güncellemede `isPositiveInt(request.resource.data.amountMinor)` ve `withinMemberApprovalThreshold(...)` ile onay eşiği kontrolleri `firestore.rules` içinde doğrulanır.
 6. **Tek Kurucu `owner` Kısıtı:** `household_members` `create` ve `update` kurallarında, yeni çalışma alanı kurucusu (`households.ownerId == request.auth.uid`) dışındaki üye eklemelerinde ve rol değişikliklerinde yalnızca `['member', 'viewer']` rollerine izin verilir.
+7. **`member` Onay Talebi İptali:** `expense_approvals` ve `transactions` `update` kurallarında, talebi oluşturan `member` kullanıcısının yalnızca kendi `pending` durumundaki talebini `cancelled` durumuna çekebilmesine izin verilir; `approved` veya `rejected` yapması kesinlikle engellenir.
+8. **Global Admin Yönetimi:** `users.globalRole` (`admin` ↔ `user`) güncellemesi yalnızca `isGlobalAdmin()` tarafından yapılabilir; UI ve repository katmanında yöneticinin kendi `admin` yetkisini kaldırması engellenir.
 
 ---
 

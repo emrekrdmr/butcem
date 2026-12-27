@@ -131,7 +131,7 @@ class HouseholdRepository {
           .get();
       if (query.docs.isEmpty) {
         throw const NotFoundException(
-          'Bu e-posta adresine sahip kayıtlı kullanıcı bulunamadı.',
+          'Bu e-posta adresiyle kayıtlı bir kullanıcı bulunamadı. Kullanıcının önce uygulamaya kayıt olması gerekir.',
         );
       }
       targetUid = query.docs.first.id;
@@ -156,7 +156,7 @@ class HouseholdRepository {
     if (existing.exists &&
         existing.data()?['status'] == MembershipStatus.active.value) {
       throw const ValidationException(
-        'Bu kullanıcı zaten çalışma alanının aktif üyesi.',
+        'Bu kullanıcı zaten bu çalışma alanının üyesi.',
       );
     }
 

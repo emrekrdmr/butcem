@@ -65,6 +65,7 @@ service cloud.firestore {
 
     function withinMemberApprovalThreshold(householdId, txType, amountMinor, approvalStatus) {
       return approvalStatus == 'pending' ||
+        approvalStatus == 'cancelled' ||
         txType != 'expense' ||
         get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0) == null ||
         get(/databases/$(database)/documents/households/$(householdId)).data.get('approvalThresholdMinor', 0) <= 0 ||
@@ -167,7 +168,13 @@ service cloud.firestore {
     match /categories/{categoryId} {
       allow read: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
       allow create: if isOwnerOrAdmin(request.resource.data.householdId);
-      allow update: if isOwnerOrAdmin(resource.data.householdId) && householdUnchanged();
+      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        (hasHouseholdRole(resource.data.householdId, ['member']) &&
+         householdUnchanged() &&
+         resource.data.requestedBy == request.auth.uid &&
+         resource.data.status == 'pending' &&
+         request.resource.data.status == 'cancelled' &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'reviewedAt']));
       allow delete: if isOwnerOrAdmin(resource.data.householdId);
     }
 
@@ -182,7 +189,8 @@ service cloud.firestore {
       );
       allow list: if isGlobalAdmin() || isHouseholdMember(resource.data.householdId);
       allow create: if request.resource.data.createdBy == request.auth.uid &&
-        isPositiveInt(request.resource.data.amountMinor) && (
+        isPositiveInt(request.resource.data.amountMinor) &&
+        request.resource.data.approvalStatus != 'cancelled' && (
           isOwnerOrAdmin(request.resource.data.householdId) ||
           (hasHouseholdRole(request.resource.data.householdId, ['member']) &&
            withinMemberApprovalThreshold(
@@ -197,7 +205,12 @@ service cloud.firestore {
           isOwnerOrAdmin(resource.data.householdId) ||
           (hasHouseholdRole(resource.data.householdId, ['member']) &&
            resource.data.createdBy == request.auth.uid &&
-           request.resource.data.approvalStatus == resource.data.approvalStatus &&
+           (
+             request.resource.data.approvalStatus == resource.data.approvalStatus ||
+             (resource.data.approvalStatus == 'pending' &&
+              request.resource.data.approvalStatus == 'cancelled' &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['approvalStatus', 'updatedAt']))
+           ) &&
            withinMemberApprovalThreshold(
              resource.data.householdId,
              request.resource.data.type,
@@ -283,7 +296,13 @@ service cloud.firestore {
       allow create: if canWriteMemberContent(request.resource.data.householdId) &&
         request.resource.data.contributedBy == request.auth.uid &&
         isPositiveInt(request.resource.data.amountMinor);
-      allow update: if isOwnerOrAdmin(resource.data.householdId) && householdUnchanged();
+      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        (hasHouseholdRole(resource.data.householdId, ['member']) &&
+         householdUnchanged() &&
+         resource.data.requestedBy == request.auth.uid &&
+         resource.data.status == 'pending' &&
+         request.resource.data.status == 'cancelled' &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'reviewedAt']));
       allow delete: if isOwnerOrAdmin(resource.data.householdId);
     }
 
@@ -296,7 +315,13 @@ service cloud.firestore {
         request.resource.data.requestedBy == request.auth.uid &&
         request.resource.data.status == 'pending' &&
         isPositiveInt(request.resource.data.amountMinor);
-      allow update: if isOwnerOrAdmin(resource.data.householdId) && householdUnchanged();
+      allow update: if (isOwnerOrAdmin(resource.data.householdId) && householdUnchanged()) ||
+        (hasHouseholdRole(resource.data.householdId, ['member']) &&
+         householdUnchanged() &&
+         resource.data.requestedBy == request.auth.uid &&
+         resource.data.status == 'pending' &&
+         request.resource.data.status == 'cancelled' &&
+         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedBy', 'reviewNote', 'reviewedAt']));
       allow delete: if isOwnerOrAdmin(resource.data.householdId);
     }
 

@@ -10,6 +10,7 @@ import '../../models/models.dart';
 import '../../providers/auth_providers.dart';
 import '../../providers/finance_providers.dart';
 import '../../providers/governance_providers.dart';
+import '../../widgets/confirm_delete_dialog.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
@@ -263,6 +264,41 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
     }
   }
 
+  Future<void> _cancelRequest(
+    BuildContext context,
+    WidgetRef ref,
+    ExpenseApprovalModel approval,
+  ) async {
+    final user = ref.read(authStateProvider).value;
+    if (user == null) return;
+
+    final confirmed = await showDeleteConfirmDialog(
+      context,
+      title: 'Onay Talebini İptal Et',
+      message:
+          '${MoneyUtils.formatMinor(approval.amountMinor)} tutarındaki bekleyen talebi iptal etmek istediğinize emin misiniz?',
+      confirmLabel: 'İptal Et',
+    );
+    if (!confirmed || !context.mounted) return;
+
+    try {
+      await ref.read(expenseApprovalRepositoryProvider).cancelApproval(
+            approval: approval,
+            actorId: user.uid,
+          );
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Onay talebi iptal edildi.')),
+        );
+      }
+    } catch (e) {
+      if (context.mounted) {
+        final msg = e is AppException ? e.message : e.toString();
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final approvalsAsync = ref.watch(expenseApprovalsProvider);
@@ -271,15 +307,17 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
     final canDecide = ref.watch(canManageStructureProvider);
 
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Harcama Onayları'),
           bottom: const TabBar(
+            isScrollable: true,
             tabs: <Tab>[
               Tab(text: 'Bekleyen'),
               Tab(text: 'Onaylanan'),
               Tab(text: 'Reddedilen'),
+              Tab(text: 'İptal'),
             ],
           ),
         ),
@@ -313,8 +351,10 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
                       .toList(growable: false),
                   emptyTitle: 'Bekleyen Onay Talebi Yok',
                   canDecide: canDecide,
+                  currentUserId: currentUser?.uid,
                   onApprove: (a) => _decide(context, ref, a, approve: true),
                   onReject: (a) => _decide(context, ref, a, approve: false),
+                  onCancel: (a) => _cancelRequest(context, ref, a),
                 ),
                 _ApprovalListTab(
                   items: visibleApprovals
@@ -322,6 +362,7 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
                       .toList(growable: false),
                   emptyTitle: 'Onaylanan Talep Yok',
                   canDecide: false,
+                  currentUserId: currentUser?.uid,
                 ),
                 _ApprovalListTab(
                   items: visibleApprovals
@@ -329,6 +370,15 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
                       .toList(growable: false),
                   emptyTitle: 'Reddedilen Talep Yok',
                   canDecide: false,
+                  currentUserId: currentUser?.uid,
+                ),
+                _ApprovalListTab(
+                  items: visibleApprovals
+                      .where((a) => a.status == ApprovalStatus.cancelled)
+                      .toList(growable: false),
+                  emptyTitle: 'İptal Edilen Talep Yok',
+                  canDecide: false,
+                  currentUserId: currentUser?.uid,
                 ),
               ],
             );
@@ -344,15 +394,19 @@ class _ApprovalListTab extends StatelessWidget {
     required this.items,
     required this.emptyTitle,
     required this.canDecide,
+    required this.currentUserId,
     this.onApprove,
     this.onReject,
+    this.onCancel,
   });
 
   final List<ExpenseApprovalModel> items;
   final String emptyTitle;
   final bool canDecide;
+  final String? currentUserId;
   final ValueChanged<ExpenseApprovalModel>? onApprove;
   final ValueChanged<ExpenseApprovalModel>? onReject;
+  final ValueChanged<ExpenseApprovalModel>? onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -374,9 +428,15 @@ class _ApprovalListTab extends StatelessWidget {
           ApprovalStatus.approved =>
             isDark ? AppColors.incomeDark : AppColors.incomeLight,
           ApprovalStatus.rejected => Theme.of(context).colorScheme.error,
+          ApprovalStatus.cancelled =>
+            Theme.of(context).colorScheme.onSurfaceVariant,
           ApprovalStatus.pending =>
             isDark ? AppColors.warningDark : AppColors.warningLight,
         };
+        final canCancelOwn = item.status == ApprovalStatus.pending &&
+            currentUserId != null &&
+            item.requestedBy == currentUserId &&
+            onCancel != null;
 
         return Card(
           child: Padding(
@@ -428,6 +488,13 @@ class _ApprovalListTab extends StatelessWidget {
                         ),
                       ),
                     ],
+                  ),
+                ] else if (canCancelOwn) ...<Widget>[
+                  const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => onCancel?.call(item),
+                    icon: const Icon(Icons.cancel_outlined),
+                    label: const Text('İptal Et'),
                   ),
                 ],
               ],

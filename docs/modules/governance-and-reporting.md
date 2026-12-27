@@ -6,13 +6,13 @@ Ortak/aile bütçe çalışma alanlarında harcama onay akışını (`expense_ap
 ---
 
 ## 2. Kapsanan Ekranlar (19 Ekranın 13–19'u)
-13. `ExpenseApprovalsScreen` (`/approvals`): Bekleyen, onaylanan ve reddedilen talepler; `member` yalnızca kendi gönderdiği talepleri görür, `owner`/`admin` onay/ret kararı verir (`viewer` için gizli ve route korumalı).
+13. `ExpenseApprovalsScreen` (`/approvals`): Bekleyen, onaylanan, reddedilen ve iptal edilen talepler; `member` yalnızca kendi gönderdiği talepleri görür ve `pending` talebini `İptal Et` ile `cancelled` durumuna çekebilir, `owner`/`admin` onay/ret kararı verir (`viewer` için gizli ve route korumalı).
 14. `ReportsScreen` (`/reports`): Dönem seçici (`yyyy-MM`), Gelir/Gider bar karşılaştırması, kategori bazlı dağılım ve son 6 ay nakit akışı.
 15. `NotificationsScreen` (`/notifications`): Okunmamış vurgulu bildirim listesi, tümünü okundu yapma ve silme.
-16. `HouseholdManagementScreen` (`/households`): Çalışma alanı seçme/oluşturma, onay eşiği (`approvalThresholdMinor`) düzenleme, e-posta veya UID ile `member`/`viewer` üye ekleme (`owner` atanamaz), rol değiştirme ve üye çıkarma (`viewer` için gizli ve route korumalı).
+16. `HouseholdManagementScreen` (`/households`): Çalışma alanı seçme/oluşturma, onay eşiği (`approvalThresholdMinor`) düzenleme, e-posta veya UID ile `member`/`viewer` üye ekleme (kayıtsız e-posta ve mükerrer üye engeli ile), rol değiştirme ve üye çıkarma (`viewer` için gizli ve route korumalı).
 17. `ProfileScreen` (`/profile`): Ad soyad düzenleme, rol/e-posta görüntüleme, şifre sıfırlama e-postası ve çıkış.
 18. `SettingsScreen` (`/settings`): `app_settings` üzerinden canlı tema (`system`/`light`/`dark`), bakiye gizleme ve uyarı tercihleri.
-19. `AdminAuditScreen` (`/audit-logs`): `owner` için yalnızca kendi çalışma alanının `audit_logs` kayıtları; `globalRole == 'admin'` için ek olarak **"Sistem & Rol Yönetimi"** sekmesi altında tüm sistem `audit_logs` kayıtları, düzenlenebilir `roles` tanımları ve tüm `households` özet listesi (üye/işlem sayıları).
+19. `AdminAuditScreen` (`/audit-logs`): `owner` için yalnızca kendi çalışma alanının `audit_logs` kayıtları; `globalRole == 'admin'` için ek olarak **"Sistem & Rol Yönetimi"** sekmesi altında tüm sistem `audit_logs` kayıtları, düzenlenebilir `roles` tanımları, e-posta ile `users.globalRole` (`admin` ↔ `user`) yönetimi ve tüm `households` özet listesi (üye/işlem sayıları).
 
 ---
 
