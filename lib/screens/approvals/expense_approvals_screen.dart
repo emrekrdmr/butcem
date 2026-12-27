@@ -303,6 +303,9 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final approvalsAsync = ref.watch(expenseApprovalsProvider);
     final currentUser = ref.watch(authStateProvider).value;
+    final memberUsers =
+        ref.watch(activeHouseholdMembersUsersProvider).value ??
+        const <String, UserModel>{};
     final canWrite = ref.watch(canWriteTransactionsProvider);
     final canDecide = ref.watch(canManageStructureProvider);
 
@@ -352,6 +355,7 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
                   emptyTitle: 'Bekleyen Onay Talebi Yok',
                   canDecide: canDecide,
                   currentUserId: currentUser?.uid,
+                  memberUsers: memberUsers,
                   onApprove: (a) => _decide(context, ref, a, approve: true),
                   onReject: (a) => _decide(context, ref, a, approve: false),
                   onCancel: (a) => _cancelRequest(context, ref, a),
@@ -363,6 +367,7 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
                   emptyTitle: 'Onaylanan Talep Yok',
                   canDecide: false,
                   currentUserId: currentUser?.uid,
+                  memberUsers: memberUsers,
                 ),
                 _ApprovalListTab(
                   items: visibleApprovals
@@ -371,6 +376,7 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
                   emptyTitle: 'Reddedilen Talep Yok',
                   canDecide: false,
                   currentUserId: currentUser?.uid,
+                  memberUsers: memberUsers,
                 ),
                 _ApprovalListTab(
                   items: visibleApprovals
@@ -379,6 +385,7 @@ class ExpenseApprovalsScreen extends ConsumerWidget {
                   emptyTitle: 'İptal Edilen Talep Yok',
                   canDecide: false,
                   currentUserId: currentUser?.uid,
+                  memberUsers: memberUsers,
                 ),
               ],
             );
@@ -395,6 +402,7 @@ class _ApprovalListTab extends StatelessWidget {
     required this.emptyTitle,
     required this.canDecide,
     required this.currentUserId,
+    required this.memberUsers,
     this.onApprove,
     this.onReject,
     this.onCancel,
@@ -404,9 +412,23 @@ class _ApprovalListTab extends StatelessWidget {
   final String emptyTitle;
   final bool canDecide;
   final String? currentUserId;
+  final Map<String, UserModel> memberUsers;
   final ValueChanged<ExpenseApprovalModel>? onApprove;
   final ValueChanged<ExpenseApprovalModel>? onReject;
   final ValueChanged<ExpenseApprovalModel>? onCancel;
+
+  String _requesterLabel(String requestedBy) {
+    final user = memberUsers[requestedBy];
+    final baseLabel = user != null && user.displayName.trim().isNotEmpty
+        ? user.displayName.trim()
+        : (user != null && user.email.trim().isNotEmpty
+              ? user.email.trim()
+              : (requestedBy.length > 8
+                    ? '${requestedBy.substring(0, 8)}...'
+                    : requestedBy));
+    final isMe = currentUserId != null && currentUserId == requestedBy;
+    return isMe ? '$baseLabel (Siz)' : baseLabel;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -461,7 +483,7 @@ class _ApprovalListTab extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 6),
-                Text('Talep Eden: ${item.requestedBy}'),
+                Text('Talep Eden: ${_requesterLabel(item.requestedBy)}'),
                 if (item.reviewNote != null &&
                     item.reviewNote!.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 4),
