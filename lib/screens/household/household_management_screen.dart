@@ -537,54 +537,107 @@ class HouseholdManagementScreen extends ConsumerWidget {
                           : roleLabel;
 
                   return Card(
-                    child: ListTile(
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.person_outline),
-                      ),
-                      title: Text(isSelf ? '$displayName (Siz)' : displayName),
-                      subtitle: Text(subtitleText),
-                      trailing: canManage
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                if (m.role == HouseholdRole.owner)
-                                  const Chip(label: Text('Alan Sahibi'))
-                                else
-                                  DropdownButton<HouseholdRole>(
-                                    value: (m.role == HouseholdRole.member ||
-                                            m.role == HouseholdRole.viewer)
-                                        ? m.role
-                                        : null,
-                                    underline: const SizedBox.shrink(),
-                                    items: const <HouseholdRole>[
-                                      HouseholdRole.member,
-                                      HouseholdRole.viewer,
-                                    ]
-                                        .map(
-                                          (r) =>
-                                              DropdownMenuItem<HouseholdRole>(
-                                            value: r,
-                                            child: Text(
-                                              FinanceUiHelpers.roleLabel(r),
-                                            ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Row(
+                            children: <Widget>[
+                              const CircleAvatar(
+                                child: Icon(Icons.person_outline),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      isSelf
+                                          ? '$displayName (Siz)'
+                                          : displayName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w600,
                                           ),
-                                        )
-                                        .toList(growable: false),
-                                    onChanged: (newRole) async {
-                                      if (newRole == null ||
-                                          newRole == m.role ||
-                                          currentUser == null) {
-                                        return;
-                                      }
-                                      await ref
-                                          .read(householdRepositoryProvider)
-                                          .updateMemberRole(
-                                            member: m,
-                                            newRole: newRole,
-                                            actorId: currentUser.uid,
-                                          );
-                                    },
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      subtitleText,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (canManage && m.role == HouseholdRole.owner)
+                                const Chip(label: Text('Alan Sahibi'))
+                              else if (!canManage &&
+                                  isSelf &&
+                                  m.role != HouseholdRole.owner &&
+                                  currentUser != null)
+                                TextButton.icon(
+                                  onPressed: () => _confirmLeaveHousehold(
+                                    context,
+                                    ref,
+                                    m,
+                                    currentUser.uid,
                                   ),
+                                  icon: const Icon(Icons.exit_to_app_rounded),
+                                  label: const Text('Ayrıl'),
+                                ),
+                            ],
+                          ),
+                          if (canManage &&
+                              m.role != HouseholdRole.owner) ...<Widget>[
+                            const SizedBox(height: 8),
+                            const Divider(height: 1),
+                            const SizedBox(height: 4),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: <Widget>[
+                                DropdownButton<HouseholdRole>(
+                                  isDense: true,
+                                  value: (m.role == HouseholdRole.member ||
+                                          m.role == HouseholdRole.viewer)
+                                      ? m.role
+                                      : null,
+                                  underline: const SizedBox.shrink(),
+                                  items: const <HouseholdRole>[
+                                    HouseholdRole.member,
+                                    HouseholdRole.viewer,
+                                  ]
+                                      .map(
+                                        (r) => DropdownMenuItem<HouseholdRole>(
+                                          value: r,
+                                          child: Text(
+                                            FinanceUiHelpers.roleLabel(r),
+                                          ),
+                                        ),
+                                      )
+                                      .toList(growable: false),
+                                  onChanged: (newRole) async {
+                                    if (newRole == null ||
+                                        newRole == m.role ||
+                                        currentUser == null) {
+                                      return;
+                                    }
+                                    await ref
+                                        .read(householdRepositoryProvider)
+                                        .updateMemberRole(
+                                          member: m,
+                                          newRole: newRole,
+                                          actorId: currentUser.uid,
+                                        );
+                                  },
+                                ),
                                 if (!isSelf)
                                   IconButton(
                                     tooltip: 'Üyeyi Çıkar',
@@ -596,10 +649,11 @@ class HouseholdManagementScreen extends ConsumerWidget {
                                               context,
                                               title: 'Üyeyi Çıkar',
                                               message:
-                                                  '${m.userId} kullanıcısını çalışma alanından çıkarmak istediğinize emin misiniz?',
+                                                  '$displayName kullanıcısını çalışma alanından çıkarmak istediğinize emin misiniz?',
                                               confirmLabel: 'Çıkar',
                                             );
-                                            if (!confirmed || !context.mounted) {
+                                            if (!confirmed ||
+                                                !context.mounted) {
                                               return;
                                             }
                                             await ref
@@ -615,21 +669,10 @@ class HouseholdManagementScreen extends ConsumerWidget {
                                     ),
                                   ),
                               ],
-                            )
-                          : (isSelf &&
-                                  m.role != HouseholdRole.owner &&
-                                  currentUser != null)
-                              ? TextButton.icon(
-                                  onPressed: () => _confirmLeaveHousehold(
-                                    context,
-                                    ref,
-                                    m,
-                                    currentUser.uid,
-                                  ),
-                                  icon: const Icon(Icons.exit_to_app_rounded),
-                                  label: const Text('Ayrıl'),
-                                )
-                              : null,
+                            ),
+                          ],
+                        ],
+                      ),
                     ),
                   );
                 }).toList(growable: false),
