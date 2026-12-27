@@ -117,6 +117,16 @@ final activeHouseholdMembersProvider =
       .watchHouseholdMembers(householdId);
 });
 
+/// Aktif çalışma alanındaki üyelerin `users/{uid}` profil bilgileri (`displayName`, `email`).
+final activeHouseholdMembersUsersProvider =
+    FutureProvider<Map<String, UserModel>>((ref) {
+  final members =
+      ref.watch(activeHouseholdMembersProvider).value ??
+          const <HouseholdMemberModel>[];
+  final ids = members.map((m) => m.userId).toList(growable: false);
+  return ref.watch(householdRepositoryProvider).fetchUsersByIds(ids);
+});
+
 /// Raporlar için seçilen dönem (`yyyy-MM`).
 class SelectedReportPeriodNotifier extends Notifier<String> {
   @override

@@ -379,6 +379,9 @@ class HouseholdManagementScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final householdsAsync = ref.watch(userHouseholdsProvider);
     final membersAsync = ref.watch(activeHouseholdMembersProvider);
+    final memberUsers =
+        ref.watch(activeHouseholdMembersUsersProvider).value ??
+            const <String, UserModel>{};
     final activeHouseholdId = ref.watch(activeHouseholdIdProvider);
     final activeHousehold = ref.watch(activeHouseholdProvider);
     final currentUser = ref.watch(authStateProvider).value;
@@ -516,13 +519,30 @@ class HouseholdManagementScreen extends ConsumerWidget {
               return Column(
                 children: members.map((m) {
                   final isSelf = m.userId == currentUser?.uid;
+                  final memberUser = memberUsers[m.userId];
+                  final shortUid = m.userId.length > 8
+                      ? '${m.userId.substring(0, 8)}...'
+                      : m.userId;
+                  final displayName =
+                      (memberUser?.displayName.trim().isNotEmpty ?? false)
+                          ? memberUser!.displayName.trim()
+                          : ((memberUser?.email.trim().isNotEmpty ?? false)
+                              ? memberUser!.email.trim()
+                              : shortUid);
+                  final email = memberUser?.email.trim() ?? '';
+                  final roleLabel = FinanceUiHelpers.roleLabel(m.role);
+                  final subtitleText =
+                      email.isNotEmpty && email != displayName
+                          ? '$roleLabel • $email'
+                          : roleLabel;
+
                   return Card(
                     child: ListTile(
                       leading: const CircleAvatar(
                         child: Icon(Icons.person_outline),
                       ),
-                      title: Text(isSelf ? '${m.userId} (Siz)' : m.userId),
-                      subtitle: Text(FinanceUiHelpers.roleLabel(m.role)),
+                      title: Text(isSelf ? '$displayName (Siz)' : displayName),
+                      subtitle: Text(subtitleText),
                       trailing: canManage
                           ? Row(
                               mainAxisSize: MainAxisSize.min,

@@ -27,6 +27,26 @@ class HouseholdRepository {
     return results;
   }
 
+  /// Verilen `userId` listesi için `users/{uid}` dokümanlarından profil
+  /// bilgilerini (`displayName`, `email`) getirir.
+  Future<Map<String, UserModel>> fetchUsersByIds(List<String> userIds) async {
+    if (userIds.isEmpty) return const <String, UserModel>{};
+    final uniqueIds = userIds.where((id) => id.trim().isNotEmpty).toSet();
+    final map = <String, UserModel>{};
+    for (final uid in uniqueIds) {
+      try {
+        final snap =
+            await _firestoreService.doc(FirestoreCollections.users, uid).get();
+        if (snap.exists && snap.data() != null) {
+          map[uid] = UserModel.fromMap(snap.data()!, snap.id);
+        }
+      } catch (_) {
+        // Profil okunamazsa UI kısa UID fallback'i kullanır
+      }
+    }
+    return Map<String, UserModel>.unmodifiable(map);
+  }
+
   Stream<List<HouseholdMemberModel>> watchHouseholdMembers(
     String householdId,
   ) {

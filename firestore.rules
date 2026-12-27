@@ -88,7 +88,8 @@ service cloud.firestore {
     // 1. users (Sistem / Kimlik)
     // -------------------------------------------------------------------------
     match /users/{userId} {
-      allow get: if isSignedIn() && (request.auth.uid == userId || isGlobalAdmin());
+      // Bilinen UID ile tekil profil okuma (çalışma alanı üye listesi için); toplu listeleme kapalıdır
+      allow get: if isSignedIn();
       // Üye daveti için tekil e-posta aramasına izin verilir; toplu kullanıcı listeleme engellenir
       allow list: if isSignedIn() && (isGlobalAdmin() || request.query.limit <= 1);
       allow create: if isSignedIn() &&
@@ -103,8 +104,8 @@ service cloud.firestore {
          request.resource.data.createdAt == resource.data.createdAt &&
          (request.resource.data.activeHouseholdId == resource.data.activeHouseholdId ||
           request.resource.data.activeHouseholdId == null ||
-          (exists(/databases/$(database)/documents/household_members/$(request.resource.data.activeHouseholdId + '_' + userId)) &&
-           get(/databases/$(database)/documents/household_members/$(request.resource.data.activeHouseholdId + '_' + userId)).data.status == 'active'))) ||
+          (existsAfter(/databases/$(database)/documents/household_members/$(request.resource.data.activeHouseholdId + '_' + userId)) &&
+           getAfter(/databases/$(database)/documents/household_members/$(request.resource.data.activeHouseholdId + '_' + userId)).data.status == 'active'))) ||
         (isGlobalAdmin() &&
          request.resource.data.uid == resource.data.uid &&
          request.resource.data.email == resource.data.email &&
@@ -443,6 +444,8 @@ service cloud.firestore {
           'pay', 'contribute', 'role_change'
         ] && (
           canWriteMemberContentAfter(request.resource.data.householdId) ||
+          (existsAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)) &&
+           getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.ownerId == request.auth.uid) ||
           (isGlobalAdmin() &&
            request.resource.data.entityType in ['roles', 'users', 'role', 'user'])
         );
