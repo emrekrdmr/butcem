@@ -1,3 +1,4 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,6 +14,22 @@ import '../../repositories/role_admin_repository.dart';
 import '../../widgets/empty_state_view.dart';
 import '../../widgets/error_view.dart';
 import '../../widgets/loading_view.dart';
+
+final _adminResolvedUsersProvider =
+    FutureProvider.autoDispose.family<Map<String, UserModel>, String>((
+  ref,
+  joinedIds,
+) async {
+  if (joinedIds.isEmpty || Firebase.apps.isEmpty) {
+    return const <String, UserModel>{};
+  }
+  final ids = joinedIds.split(',').where((e) => e.isNotEmpty).toList();
+  try {
+    return await ref.read(householdRepositoryProvider).fetchUsersByIds(ids);
+  } catch (_) {
+    return const <String, UserModel>{};
+  }
+});
 
 class AdminAuditScreen extends ConsumerWidget {
   const AdminAuditScreen({super.key});
@@ -258,6 +275,16 @@ class AdminAuditScreen extends ConsumerWidget {
     );
   }
 
+  static final RegExp _longIdRegex = RegExp(
+    r'(?<![A-Za-z0-9_@.-])[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_@.-])',
+  );
+
+  static String _userEmailLabel(UserModel user) {
+    if (user.email.trim().isNotEmpty) return user.email.trim();
+    if (user.displayName.trim().isNotEmpty) return user.displayName.trim();
+    return 'Kullanıcı';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(currentUserProfileProvider).value;
@@ -278,9 +305,68 @@ class AdminAuditScreen extends ConsumerWidget {
       );
     }
 
+    final rolesAsync = isGlobalAdmin ? ref.watch(rolesListProvider) : null;
+    final householdsAsync =
+        isGlobalAdmin ? ref.watch(allHouseholdsSummaryProvider) : null;
+    final userHouseholds = isGlobalAdmin
+        ? const <HouseholdModel>[]
+        : (ref.watch(userHouseholdsProvider).value ?? const <HouseholdModel>[]);
+    final memberUsersMap =
+        ref.watch(activeHouseholdMembersUsersProvider).value ??
+        const <String, UserModel>{};
+
+    final householdNames = <String, String>{
+      for (final h in userHouseholds)
+        if (h.name.trim().isNotEmpty) h.id: h.name.trim(),
+      if (householdsAsync?.value != null)
+        for (final item in householdsAsync!.value!)
+          if (item.household.name.trim().isNotEmpty)
+            item.household.id: item.household.name.trim(),
+    };
+
+    final usersById = <String, UserModel>{
+      if (profile != null) profile.uid: profile,
+      ...memberUsersMap,
+    };
+
+    final idsToResolve = <String>{
+      if (auditAsync.value != null)
+        for (final log in auditAsync.value!) ...<String>[
+          if (log.actorId.trim().isNotEmpty &&
+              !usersById.containsKey(log.actorId))
+            log.actorId.trim(),
+          if (log.entityId.trim().isNotEmpty &&
+              !usersById.containsKey(log.entityId.trim()) &&
+              !householdNames.containsKey(log.entityId.trim()))
+            log.entityId.trim(),
+          for (final m in _longIdRegex.allMatches(log.summary))
+            if (!usersById.containsKey(m.group(0)!) &&
+                !householdNames.containsKey(m.group(0)!))
+              m.group(0)!,
+        ],
+      if (householdsAsync?.value != null)
+        for (final item in householdsAsync!.value!)
+          if (item.household.ownerId.trim().isNotEmpty &&
+              !usersById.containsKey(item.household.ownerId))
+            item.household.ownerId.trim(),
+    }.toList()
+      ..sort();
+
+    final resolvedUsers =
+        ref.watch(_adminResolvedUsersProvider(idsToResolve.join(','))).value ??
+        const <String, UserModel>{};
+    usersById.addAll(resolvedUsers);
+
+    final userEmails = <String, String>{
+      for (final entry in usersById.entries)
+        entry.key: _userEmailLabel(entry.value),
+    };
+
     final auditLogsTab = _AuditLogsTab(
       auditAsync: auditAsync,
       actionFilter: actionFilter,
+      userEmails: userEmails,
+      householdNames: householdNames,
       onFilterSelected: (val) =>
           ref.read(auditActionFilterProvider.notifier).setFilter(val),
     );
@@ -292,20 +378,17 @@ class AdminAuditScreen extends ConsumerWidget {
       );
     }
 
-    final rolesAsync = ref.watch(rolesListProvider);
-    final householdsAsync = ref.watch(allHouseholdsSummaryProvider);
-
     return DefaultTabController(
       length: 3,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Sistem & Rol Yönetimi'),
           bottom: const TabBar(
-            isScrollable: true,
+            labelPadding: EdgeInsets.symmetric(horizontal: 10),
             tabs: <Tab>[
-              Tab(text: 'Denetim Kayıtları'),
-              Tab(text: 'Rol Tanımları & Metadata Kataloğu'),
-              Tab(text: 'Çalışma Alanları'),
+              Tab(text: 'Kayıtlar'),
+              Tab(text: 'Rol Kataloğu'),
+              Tab(text: 'Alanlar'),
             ],
           ),
         ),
@@ -313,7 +396,7 @@ class AdminAuditScreen extends ConsumerWidget {
           children: <Widget>[
             auditLogsTab,
             _RolesTab(
-              rolesAsync: rolesAsync,
+              rolesAsync: rolesAsync!,
               onEditRole: (role) => _showEditRoleDialog(context, ref, role),
               onManageGlobalAdmin: () => _showGlobalRoleDialog(context, ref),
               onSeedRoles: () async {
@@ -336,7 +419,8 @@ class AdminAuditScreen extends ConsumerWidget {
               },
             ),
             _HouseholdsSummaryTab(
-              householdsAsync: householdsAsync,
+              householdsAsync: householdsAsync!,
+              usersById: usersById,
               onRefresh: () => ref.invalidate(allHouseholdsSummaryProvider),
             ),
           ],
@@ -350,12 +434,50 @@ class _AuditLogsTab extends StatelessWidget {
   const _AuditLogsTab({
     required this.auditAsync,
     required this.actionFilter,
+    required this.userEmails,
+    required this.householdNames,
     required this.onFilterSelected,
   });
 
   final AsyncValue<List<AuditLogModel>> auditAsync;
   final String? actionFilter;
+  final Map<String, String> userEmails;
+  final Map<String, String> householdNames;
   final ValueChanged<String?> onFilterSelected;
+
+  static final RegExp _longIdRegex = RegExp(
+    r'(?<![A-Za-z0-9_@.-])[A-Za-z0-9_-]{20,}(?![A-Za-z0-9_@.-])',
+  );
+
+  String _formatAuditText(AuditLogModel log) {
+    var text = log.summary;
+    if (log.householdId.isNotEmpty) {
+      text = text.replaceAll(
+        log.householdId,
+        householdNames[log.householdId] ?? 'Çalışma Alanı',
+      );
+    }
+    if (log.actorId.isNotEmpty) {
+      text = text.replaceAll(
+        log.actorId,
+        userEmails[log.actorId] ?? 'Kullanıcı',
+      );
+    }
+    if (log.entityId.isNotEmpty) {
+      final tid = log.entityId;
+      final fallback = (log.entityType == 'household')
+          ? 'Çalışma Alanı'
+          : 'Kullanıcı';
+      final replacement = householdNames[tid] ?? userEmails[tid] ?? fallback;
+      text = text.replaceAll(tid, replacement);
+    }
+    return text.replaceAllMapped(_longIdRegex, (match) {
+      final token = match.group(0)!;
+      if (householdNames.containsKey(token)) return householdNames[token]!;
+      if (userEmails.containsKey(token)) return userEmails[token]!;
+      return log.entityType == 'household' ? 'Çalışma Alanı' : 'Kullanıcı';
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -402,11 +524,33 @@ class _AuditLogsTab extends StatelessWidget {
                 separatorBuilder: (_, __) => const SizedBox(height: 8),
                 itemBuilder: (_, index) {
                   final log = logs[index];
+                  final householdLabel =
+                      householdNames[log.householdId] ?? 'Çalışma Alanı';
+                  final actorLabel = userEmails[log.actorId] ?? 'Sistem';
                   return Card(
-                    child: ListTile(
-                      title: Text(log.summary),
-                      subtitle: Text(
-                        '${log.action.value} • ${log.entityType} • Alan: ${log.householdId} • ${FinanceUiHelpers.formatDateTime(log.createdAt)}',
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            _formatAuditText(log),
+                            style: Theme.of(context)
+                                .textTheme
+                                .titleSmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'Yapan: $actorLabel',
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            'Alan: $householdLabel • İşlem: ${log.action.value} • ${FinanceUiHelpers.formatDateTime(log.createdAt)}',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
                       ),
                     ),
                   );
@@ -446,7 +590,7 @@ class _RolesTab extends StatelessWidget {
         error: (e, _) => ErrorView(message: e.toString()),
         data: (roles) {
           return ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
             children: <Widget>[
               Card(
                 child: ListTile(
@@ -485,20 +629,42 @@ class _RolesTab extends StatelessWidget {
               else
                 for (final role in roles) ...<Widget>[
                   Card(
-                    child: ListTile(
-                      title: Text('${role.name} (${role.id})'),
-                      subtitle: Text(
-                        '${role.description}\nİzinler: ${role.permissions.join(', ')}',
-                      ),
-                      isThreeLine: true,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
-                          Chip(label: Text('P:${role.priority}')),
-                          IconButton(
-                            tooltip: 'Rolü Düzenle',
-                            onPressed: () => onEditRole(role),
-                            icon: const Icon(Icons.edit_outlined),
+                          Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  '${role.name} (${role.id})',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Chip(label: Text('P:${role.priority}')),
+                              IconButton(
+                                tooltip: 'Rolü Düzenle',
+                                onPressed: () => onEditRole(role),
+                                icon: const Icon(Icons.edit_outlined),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            role.description,
+                            style: Theme.of(context).textTheme.bodyMedium,
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'İzinler: ${role.permissions.join(', ')}',
+                            style: Theme.of(context).textTheme.bodySmall,
                           ),
                         ],
                       ),
@@ -506,6 +672,7 @@ class _RolesTab extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                 ],
+              const Padding(padding: EdgeInsets.only(bottom: 88)),
             ],
           );
         },
@@ -517,11 +684,25 @@ class _RolesTab extends StatelessWidget {
 class _HouseholdsSummaryTab extends StatelessWidget {
   const _HouseholdsSummaryTab({
     required this.householdsAsync,
+    required this.usersById,
     required this.onRefresh,
   });
 
   final AsyncValue<List<AdminHouseholdSummary>> householdsAsync;
+  final Map<String, UserModel> usersById;
   final VoidCallback onRefresh;
+
+  String _ownerLabel(UserModel? user) {
+    if (user == null) return 'Kullanıcı';
+    final name = user.displayName.trim();
+    final email = user.email.trim();
+    if (name.isNotEmpty && email.isNotEmpty && name != email) {
+      return '$name ($email)';
+    }
+    if (email.isNotEmpty) return email;
+    if (name.isNotEmpty) return name;
+    return 'Kullanıcı';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -547,22 +728,60 @@ class _HouseholdsSummaryTab extends StatelessWidget {
             itemBuilder: (_, index) {
               final item = items[index];
               final h = item.household;
+              final ownerLabel = _ownerLabel(usersById[h.ownerId]);
+              final typeLabel =
+                  h.type == HouseholdType.shared ? 'Ortak' : 'Bireysel';
+              final colorScheme = Theme.of(context).colorScheme;
               return Card(
-                child: ListTile(
-                  leading: CircleAvatar(
-                    child: Icon(
-                      h.type == HouseholdType.shared
-                          ? Icons.groups_outlined
-                          : Icons.person_outline,
-                    ),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          CircleAvatar(
+                            child: Icon(
+                              h.type == HouseholdType.shared
+                                  ? Icons.groups_outlined
+                                  : Icons.person_outline,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Text(
+                              h.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleSmall
+                                  ?.copyWith(fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Chip(
+                            label: Text(h.isArchived ? 'Arşivli' : 'Aktif'),
+                            backgroundColor: h.isArchived
+                                ? colorScheme.surfaceContainerHighest
+                                : colorScheme.primaryContainer,
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Sahibi: $ownerLabel',
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$typeLabel • Üye: ${item.memberCount} • Para Birimi: ${h.currency}'
+                        '${h.approvalThresholdMinor != null ? ' • Eşik: ${MoneyUtils.formatMinor(h.approvalThresholdMinor!)}' : ''}',
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ],
                   ),
-                  title: Text(h.name),
-                  subtitle: Text(
-                    'Tür: ${h.type == HouseholdType.shared ? 'Ortak' : 'Bireysel'} • '
-                    'Üye: ${item.memberCount}'
-                    '${h.approvalThresholdMinor != null ? ' • Eşik: ${MoneyUtils.formatMinor(h.approvalThresholdMinor!)}' : ''}',
-                  ),
-                  isThreeLine: true,
                 ),
               );
             },
